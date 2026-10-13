@@ -81,6 +81,25 @@ public static class NativeHeadingSearchProbe
     public static int ActivateCount { get; private set; }
     private static Action selectAction;
 
+    private static Word.Style HeadingStyle(int level)
+    {
+        return Proxy<Word.Style>(call =>
+        {
+            if (call.MethodName == "get_NameLocal") return "Heading " + level;
+            if (call.MethodName == "get_BuiltIn") return true;
+            throw new NotSupportedException(call.MethodName);
+        });
+    }
+
+    private static Word.Styles HeadingStyles()
+    {
+        return Proxy<Word.Styles>(call =>
+        {
+            if (call.MethodName == "get_Item") return HeadingStyle(-Convert.ToInt32(call.Args[0]) - 1);
+            throw new NotSupportedException(call.MethodName);
+        });
+    }
+
     private static Word.Range Range(Cursor cursor)
     {
         return Proxy<Word.Range>(call =>
@@ -89,6 +108,8 @@ public static class NativeHeadingSearchProbe
             {
                 case "get_Start": return cursor.Start;
                 case "get_End": return cursor.End;
+                case "get_StoryType": return Word.WdStoryType.wdMainTextStory;
+                case "Expand": return 0;
                 case "get_Text":
                     if (cursor.Selected == null) throw new Exception("Reading ordinary paragraph text is forbidden.");
                     return cursor.Selected.Text;
@@ -113,13 +134,17 @@ public static class NativeHeadingSearchProbe
                         });
                     return Proxy<Word.Paragraphs>(paragraphCall =>
                     {
-                        if (paragraphCall.MethodName != "get_First") throw new NotSupportedException(paragraphCall.MethodName);
                         Heading heading = cursor.Selected;
-                        return Proxy<Word.Paragraph>(rangeCall =>
+                        Word.Paragraph paragraph = Proxy<Word.Paragraph>(rangeCall =>
                         {
+                            if (rangeCall.MethodName == "get_Style") return HeadingStyle(heading.Level);
                             if (rangeCall.MethodName != "get_Range") throw new NotSupportedException(rangeCall.MethodName);
                             return Range(new Cursor { Start = heading.Start, End = heading.End, Selected = heading });
                         });
+                        if (paragraphCall.MethodName == "get_First") return paragraph;
+                        if (paragraphCall.MethodName == "GetEnumerator" || paragraphCall.MethodName == "get__NewEnum")
+                            return new[] { paragraph }.GetEnumerator();
+                        throw new NotSupportedException(paragraphCall.MethodName);
                     });
                 default: throw new NotSupportedException(call.MethodName);
             }
@@ -160,6 +185,7 @@ public static class NativeHeadingSearchProbe
     {
         return Proxy<Word.Document>(call =>
         {
+            if (call.MethodName == "get_Styles") return HeadingStyles();
             if (call.MethodName != "get_Content") throw new NotSupportedException(call.MethodName);
             return Range(new Cursor { Start = 0, End = 100000 });
         });
@@ -251,6 +277,7 @@ public static class NativeHeadingSearchProbe
         return Proxy<Word.Document>(call =>
         {
             if (call.MethodName == "get_Content") return Range(new Cursor { Start = 0, End = 100000 });
+            if (call.MethodName == "get_Styles") return HeadingStyles();
             if (call.MethodName == "get_TablesOfContents") return tocs;
             throw new NotSupportedException(call.MethodName);
         });
@@ -262,6 +289,14 @@ public static class NativeHeadingSearchProbe
         {
             if (call.MethodName == "get_Document") return document;
             if (call.MethodName == "get_Hwnd") return 404;
+            if (call.MethodName == "get_Selection") return Proxy<Word.Selection>(selectionCall =>
+            {
+                if (selectionCall.MethodName == "get_Range") return Range(new Cursor
+                {
+                    Start = headings[0].Start, End = headings[0].End, Selected = headings[0]
+                });
+                throw new NotSupportedException(selectionCall.MethodName);
+            });
             if (call.MethodName == "ScrollIntoView")
             {
                 ScrollCount++;

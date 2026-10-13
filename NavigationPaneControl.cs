@@ -48,6 +48,12 @@ namespace VstoTocNavigation
             view.RemoveDocumentCache(document);
         }
 
+        public void TrackHeadingEditRange(Word.Range range)
+        {
+            if (!IsDisposed)
+                view.TrackHeadingEditRange(range);
+        }
+
         public void InitializeDocument(Word.Document document)
         {
             if (!IsDisposed)

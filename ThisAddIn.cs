@@ -29,6 +29,7 @@ namespace VstoTocNavigation
             Application.WindowActivate += Application_WindowActivate;
             Application.DocumentBeforeClose += Application_DocumentBeforeClose;
             Application.DocumentOpen += Application_DocumentOpened;
+            Application.WindowSelectionChange += Application_WindowSelectionChange;
             ((Word.ApplicationEvents4_Event)Application).NewDocument += Application_DocumentOpened;
             paneVisibilityTimer = new System.Windows.Forms.Timer { Interval = 1000 };
             paneVisibilityTimer.Tick += (timerSender, args) => SynchronizeWindowPanes();
@@ -42,6 +43,7 @@ namespace VstoTocNavigation
             Application.WindowActivate -= Application_WindowActivate;
             Application.DocumentBeforeClose -= Application_DocumentBeforeClose;
             Application.DocumentOpen -= Application_DocumentOpened;
+            Application.WindowSelectionChange -= Application_WindowSelectionChange;
             ((Word.ApplicationEvents4_Event)Application).NewDocument -= Application_DocumentOpened;
             if (paneVisibilityTimer != null)
             {
@@ -171,6 +173,20 @@ namespace VstoTocNavigation
         {
             documentsToInitialize.Add(document);
             SynchronizeWindowPanes();
+        }
+
+        private void Application_WindowSelectionChange(Word.Selection selection)
+        {
+            try
+            {
+                WindowPane pane;
+                if (windowPanes.TryGetValue(Application.ActiveWindow.Hwnd, out pane))
+                    pane.Control.TrackHeadingEditRange(selection.Range);
+            }
+            catch (COMException)
+            {
+                // The next watcher tick also checks the current selection.
+            }
         }
 
         #region VSTO generated code

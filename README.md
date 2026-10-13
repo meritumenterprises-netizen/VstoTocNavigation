@@ -85,14 +85,22 @@ While the pane is loaded and visible, it checks the displayed mode for changes
 approximately every 750 milliseconds:
 
 - **Headings:** edits to existing heading text update the corresponding nodes
-  and their search highlights in place. A changed paragraph count triggers a
-  structure refresh.
+  and their search highlights in place, without a full scan. Applying Heading 1,
+  Heading 2, or Heading 3 to current/recently selected paragraphs, changing a
+  cached heading's level, or removing a cached heading triggers a structure
+  refresh. Normal-content edits, including inserted/deleted normal paragraphs,
+  do not rebuild or invalidate either tree cache.
 - **TOC:** changes to the number of TOCs or to their displayed text trigger a
   refresh. After Word updates a TOC, the add-in attempts to retain the selected
   entry by matching its level and title, even if its page number changed.
+  An already loaded TOC cache is also refreshed while Headings is displayed,
+  without switching modes or rescanning Headings.
 
-Only the displayed mode is monitored. Use **Rebuild** if an inactive cache is
-stale or if a style-only change was not detected. Selection preservation is
+Only previously loaded structures are monitored; monitoring does not perform the
+initial scan for an unused mode. Heading-style changes invalidate an inactive
+Headings cache for retrieval on its next visit. Use **Rebuild** for changes made
+outside tracked editing ranges by external automation, or TOC formatting-only
+changes that leave its displayed text unchanged. Selection preservation is
 best-effort when entries are removed, renamed, or duplicated.
 
 ## Scanning And Rendering
@@ -139,13 +147,15 @@ After building the Debug configuration, run the checks from the project root:
 ```powershell
 powershell.exe -NoProfile -STA -File .\tests\Verify-WpfPane.ps1
 powershell.exe -NoProfile -STA -File .\tests\Verify-PaneFocus.ps1
+powershell.exe -NoProfile -STA -File .\tests\Verify-DocumentEdits.ps1
 powershell.exe -NoProfile -STA -File .\tests\Verify-TextRendering.ps1
 ```
 
 These checks use Windows PowerShell and .NET Framework. They cover WPF tree
 behavior, search highlights, caching, mode-specific Rebuild, TOC XML parsing,
 native heading-search behavior, document/window lifecycle, search focus recovery
-after navigation, native character input, and offscreen text
+after navigation, native character input, ordinary-edit cache preservation,
+heading-style edits, visible/hidden TOC refreshes, and offscreen text
 rendering. Word interactions are tested with COM-interface mocks; these checks
 do not replace live Word testing or verify monitor-specific Office DPI scaling.
 
