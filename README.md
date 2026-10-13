@@ -1,0 +1,141 @@
+# TOC / Headings Navigation for Word
+
+A Windows desktop Microsoft Word VSTO add-in with a dockable navigation task
+pane. It displays the document's table of contents or headings as an indented,
+expandable tree and lets you jump to the corresponding text in Word.
+
+## Task Pane
+
+The **TOC / Headings** pane opens automatically for each regular Word document
+window, including documents opened read-only. It initially docks on the right
+and can be moved to the left using Word's task-pane docking controls.
+
+The pane contains:
+
+- A toggle with **TOC** on the left and **Headings** on the right. TOC is the
+  default mode.
+- A **Rebuild** button to the right of the toggle.
+- A **Search for** text box.
+- A tree that fills the remaining space.
+- An in-pane progress indicator while a structure is being retrieved and built.
+
+Each document window has its own pane and navigation state. Opening or creating
+a different document initializes fresh TOC and Headings structures; entries from
+the previous document are not carried over. The add-in keeps panes visible, so
+closing a pane does not permanently hide it while the add-in is running.
+
+## Navigation Modes
+
+| Mode | Included styles | Clicking a node navigates to |
+| --- | --- | --- |
+| TOC | Word's built-in TOC 1, TOC 2, and TOC 3 styles inside actual table-of-contents objects | That entry inside the document's table of contents |
+| Headings | Word's built-in Heading 1, Heading 2, and Heading 3 styles in the main document body | The heading itself in the document |
+
+Nodes appear in document order, with lower levels nested beneath their parent
+level. Branches are initially expanded and can be collapsed. TOC entries retain
+their displayed text, including page numbers when present. Multiple tables of
+contents are read in document order.
+
+In TOC mode, a document without a table-of-contents object displays
+**No table of contents in this document**. The add-in does not search the entire
+document for TOC styles when no such object exists.
+
+Click a node's text to select its Word range and scroll that document window to
+it. You can also press **Enter** on a selected node. TOC navigation stays within
+the TOC rather than following its hyperlink to the corresponding heading.
+
+## Search
+
+- Matching substrings are highlighted in yellow as you type, including repeated
+  matches within the same node.
+- Matching is case-insensitive and uses the current culture. Leading and
+  trailing spaces in the query are ignored.
+- Search highlights the tree; it does not filter out nonmatching nodes.
+- An empty search box shows the entire tree without search highlights.
+- If the first matching node is outside the visible tree area, the pane scrolls
+  to reveal it near the bottom, with up to two following visible nodes beneath
+  it. Its ancestors are expanded as needed.
+- Searching does not select text in Word or move the document's current selection.
+
+## Caching And Rebuild
+
+The first visit to a mode retrieves its structure and caches the tree in memory.
+Switching back to an already loaded mode reuses its existing nodes rather than
+running another full scan. Cached trees retain their selection, expansion state,
+and scroll position; the current search query is applied when they are shown.
+
+**Rebuild** bypasses the cache for the currently selected mode only. In TOC mode
+it rereads existing TOC entries; in Headings mode it reruns heading-style
+searches. It does **not** generate or update Word's table-of-contents field and
+does not modify document content. Use Word's own TOC update command to regenerate
+the table first.
+
+Caches are not saved to disk and do not survive closing the document or Word.
+
+## Automatic Updates
+
+While the pane is loaded and visible, it checks the displayed mode for changes
+approximately every 750 milliseconds:
+
+- **Headings:** edits to existing heading text update the corresponding nodes
+  and their search highlights in place. A changed paragraph count triggers a
+  structure refresh.
+- **TOC:** changes to the number of TOCs or to their displayed text trigger a
+  refresh. After Word updates a TOC, the add-in attempts to retain the selected
+  entry by matching its level and title, even if its page number changed.
+
+Only the displayed mode is monitored. Use **Rebuild** if an inactive cache is
+stale or if a style-only change was not detected. Selection preservation is
+best-effort when entries are removed, renamed, or duplicated.
+
+## Scanning And Rendering
+
+Heading discovery uses Word's native style-search API in three passes instead
+of inspecting every document paragraph. TOC discovery reads each TOC object's
+range as a bulk Word Open XML snapshot and parses it outside Word's UI thread.
+Word ranges for TOC nodes are resolved when navigation is requested.
+
+Tree population is batched and virtualized. Work yields between batches so
+Word and the pane can process input. Switching modes or documents cancels obsolete
+work. Individual Word COM calls still run on Word's UI thread and can take time
+for large or busy documents.
+
+Progress appears inside the pane, not in a separate modal dialog. The percentage
+describes structure retrieval: document-position progress across the three
+heading searches, or completed TOC snapshots. Tree construction can continue
+after this reaches 100%; the progress area disappears when the refresh finishes.
+
+The UI is WPF, hosted in the WinForms control required by VSTO. Text uses Segoe
+UI, Display formatting, ClearType, layout rounding, and pixel snapping on an
+opaque background. Office host DPI scaling can still affect appearance,
+particularly across monitors with different scaling settings.
+
+## Scope And Limitations
+
+- Requires Windows desktop Word; this is not a Word web add-in.
+- Includes levels 1-3 only. Custom styles and higher heading or TOC levels are
+  not included.
+- Headings outside the main document body are not searched.
+- Ordinary read-only documents are supported. Protected View is a separate
+  security mode and has not been validated.
+- The add-in is a navigation tool, not a document editor or a TOC generator.
+
+## Development And Verification
+
+The solution targets **.NET Framework 4.8** and uses **VSTO 4.0**, Word COM
+interop, and WPF. Build with Visual Studio/MSBuild and the Office/VSTO tooling.
+Manifest signing is enabled in the project, so a usable signing certificate must
+be configured on the build machine.
+
+After building the Debug configuration, run the checks from the project root:
+
+```powershell
+powershell.exe -NoProfile -STA -File .\tests\Verify-WpfPane.ps1
+powershell.exe -NoProfile -STA -File .\tests\Verify-TextRendering.ps1
+```
+
+These checks use Windows PowerShell and .NET Framework. They cover WPF tree
+behavior, search highlights, caching, mode-specific Rebuild, TOC XML parsing,
+native heading-search behavior, document/window lifecycle, and offscreen text
+rendering. Word interactions are tested with COM-interface mocks; these checks
+do not replace live Word testing or verify monitor-specific Office DPI scaling.

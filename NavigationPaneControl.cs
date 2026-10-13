@@ -1,0 +1,52 @@
+using System.Windows.Forms;
+using System.Windows.Forms.Integration;
+using Word = Microsoft.Office.Interop.Word;
+
+namespace VstoTocNavigation
+{
+    // VSTO requires a WinForms control; all task pane UI lives in the WPF view.
+    public sealed class NavigationPaneControl : UserControl
+    {
+        private readonly NavigationPaneView view;
+
+        public NavigationPaneControl(Word.Application wordApplication)
+            : this(wordApplication, null)
+        {
+        }
+
+        public NavigationPaneControl(Word.Application wordApplication, Word.Window wordWindow)
+        {
+            view = new NavigationPaneView(wordApplication, wordWindow);
+            Controls.Add(new ElementHost
+            {
+                Dock = DockStyle.Fill,
+                BackColorTransparent = false,
+                Child = view
+            });
+        }
+
+        public void RefreshTree()
+        {
+            if (!IsDisposed)
+                view.RefreshTree();
+        }
+
+        public void RemoveDocumentCache(Word.Document document)
+        {
+            view.RemoveDocumentCache(document);
+        }
+
+        public void InitializeDocument(Word.Document document)
+        {
+            if (!IsDisposed)
+                view.InitializeDocument(document);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+                view.StopWatchingDocument();
+            base.Dispose(disposing);
+        }
+    }
+}

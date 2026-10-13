@@ -1,0 +1,22 @@
+# Visual Studio and per-user settings
+.vs/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# Build, deployment, and test output
+[Bb]in/
+[Oo]bj/
+[Tt]est[Rr]esults/
+publish/
+*.log
+
+# Signing keys and local credentials
+*.pfx
+*.p12
+*.snk
+*.pem
+*.key
+.env
+.env.*

@@ -1,0 +1,32 @@
+<pkg:package xmlns:pkg="http://schemas.microsoft.com/office/2006/xmlPackage"
+             xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <pkg:part pkg:name="/word/styles.xml">
+    <pkg:xmlData>
+      <w:styles>
+        <w:style w:styleId="LocalizedFirst"><w:name w:val="toc 1" /></w:style>
+        <w:style w:styleId="LocalizedThird"><w:name w:val="toc 3" /></w:style>
+      </w:styles>
+    </pkg:xmlData>
+  </pkg:part>
+  <pkg:part pkg:name="/word/document.xml">
+    <pkg:xmlData>
+      <w:document>
+        <w:body>
+          <w:p><w:pPr><w:pStyle w:val="TOCHeading" /></w:pPr><w:r><w:t>Contents</w:t></w:r></w:p>
+          <w:p>
+            <w:pPr><w:pStyle w:val="LocalizedFirst" /></w:pPr>
+            <w:hyperlink w:anchor="_Toc123"><w:r><w:t>Repeated </w:t></w:r><w:r><w:t>title</w:t></w:r></w:hyperlink>
+            <w:r><w:tab /></w:r>
+            <w:r><w:instrText>PAGEREF _Toc123</w:instrText></w:r>
+            <w:r><w:t>4</w:t></w:r>
+            <w:del><w:r><w:t>deleted text</w:t></w:r></w:del>
+          </w:p>
+          <w:p><w:pPr><w:pStyle w:val="TOC_2" /></w:pPr><w:r><w:t>A &amp; B</w:t><w:tab /><w:t>5</w:t></w:r></w:p>
+          <w:p><w:r><w:t>Unstyled paragraph</w:t></w:r></w:p>
+          <w:p><w:pPr><w:pStyle w:val="LocalizedThird" /></w:pPr></w:p>
+          <w:p><w:pPr><w:pStyle w:val="LocalizedFirst" /></w:pPr><w:r><w:t>Repeated title</w:t><w:tab /><w:t>9</w:t></w:r></w:p>
+        </w:body>
+      </w:document>
+    </pkg:xmlData>
+  </pkg:part>
+</pkg:package>
