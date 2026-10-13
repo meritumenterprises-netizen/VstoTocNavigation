@@ -37,6 +37,15 @@ function Assert($condition, $message) {
     if (-not $condition) { throw $message }
 }
 
+function Press-SearchEnter {
+    $key = [Windows.Input.KeyEventArgs]::new([Windows.Input.Keyboard]::PrimaryDevice,
+        [Windows.PresentationSource]::FromVisual($search), [Environment]::TickCount, [Windows.Input.Key]::Enter)
+    $key.RoutedEvent = [Windows.UIElement]::PreviewKeyDownEvent
+    $search.RaiseEvent($key)
+    Assert ($key.Handled) 'Search Enter must be handled without forwarding it to Word.'
+    Pump-Layout
+}
+
 function Pump-Layout {
     $view.UpdateLayout()
     $frame = New-Object System.Windows.Threading.DispatcherFrame
@@ -159,16 +168,38 @@ try {
     Assert-Context 34
     $yellowRuns = @($nodes[34].Header.Inlines | Where-Object { $_.Background -eq [Windows.Media.Brushes]::Yellow })
     Assert ($yellowRuns.Count -eq 2) 'All occurrences should be highlighted.'
+    $search.Text = 'Item 5'
+    $yellowRuns = @($nodes[34].Header.Inlines | Where-Object { $_.Background -eq [Windows.Media.Brushes]::Yellow })
+    Assert ($yellowRuns.Count -eq 2) 'TextChanged must return before repainting tree labels.'
+    $search.Text = 'Item 40'
+    Pump-Layout
+    Assert (@($nodes[4].Header.Inlines | Where-Object { $_.Background -eq [Windows.Media.Brushes]::Yellow }).Count -eq 0) 'A superseded query must not leave stale highlights.'
+    Assert (@($nodes[39].Header.Inlines | Where-Object { $_.Background -eq [Windows.Media.Brushes]::Yellow }).Count -eq 1) 'Only the latest queued query must finish highlighting.'
+    $search.Text = 'Item 35'
+    Pump-Layout
     $offset = $viewer.VerticalOffset
     $search.Text = 'ITEM 35'
     Pump-Layout
     Assert ([Math]::Abs($viewer.VerticalOffset - $offset) -lt 0.5) 'Visible matches must preserve scrolling.'
+    Press-SearchEnter
+    Assert ([Math]::Abs($viewer.VerticalOffset - $offset) -lt 0.5) 'Enter on a visible match must preserve scrolling.'
+    $viewer.ScrollToEnd()
+    Pump-Layout
+    Assert ($viewer.VerticalOffset -gt $offset) 'Repeated-search test must first scroll away from the matching node.'
+    Press-SearchEnter
+    Assert ($search.Text -eq 'ITEM 35') 'Enter must repeat the unchanged query.'
+    Assert-Context 34
+    $offset = $viewer.VerticalOffset
     $search.Text = ''
     Pump-Layout
     Assert ([Math]::Abs($viewer.VerticalOffset - $offset) -lt 0.5) 'Empty searches must preserve scrolling.'
+    Press-SearchEnter
+    Assert ([Math]::Abs($viewer.VerticalOffset - $offset) -lt 0.5) 'Enter on an empty query must preserve scrolling.'
     $search.Text = 'missing text'
     Pump-Layout
     Assert ([Math]::Abs($viewer.VerticalOffset - $offset) -lt 0.5) 'Unmatched searches must preserve scrolling.'
+    Press-SearchEnter
+    Assert ([Math]::Abs($viewer.VerticalOffset - $offset) -lt 0.5) 'Enter on an unmatched query must preserve scrolling.'
     $search.Text = 'Item 5'
     Pump-Layout
     Assert-Context 4
@@ -282,6 +313,26 @@ try {
     $null = $view.Dispatcher.BeginInvoke([Windows.Threading.DispatcherPriority]::Input, $callback)
     Wait-Task $task
     Assert ($probe.Ran -and $probe.Partial -and $nodes.Count -eq 600) 'Input must run while the list is being built.'
+    $search.Text = 'Large heading'
+    $highlightProbe = @{ Partial = $false; InputRan = $false }
+    $duringHighlights = [Action]{
+        $highlighted = @($nodes | Where-Object {
+            @($_.Header.Inlines | Where-Object { $_.Background -eq [Windows.Media.Brushes]::Yellow }).Count -gt 0
+        }).Count
+        $highlightProbe.Partial = $highlighted -gt 0 -and $highlighted -lt 600
+        $newQuery = [Action]{
+            $highlightProbe.InputRan = $true
+            $search.Text = 'Large heading 599'
+        }.GetNewClosure()
+        $null = $view.Dispatcher.BeginInvoke([Windows.Threading.DispatcherPriority]::Input, $newQuery)
+    }.GetNewClosure()
+    $null = $view.Dispatcher.BeginInvoke([Windows.Threading.DispatcherPriority]::Background, $duringHighlights)
+    Pump-Layout
+    Assert ($highlightProbe.Partial -and $highlightProbe.InputRan) 'Highlighting must yield between batches and allow a new query before finishing.'
+    $highlighted = @($nodes | Where-Object {
+        @($_.Header.Inlines | Where-Object { $_.Background -eq [Windows.Media.Brushes]::Yellow }).Count -gt 0
+    })
+    Assert ($highlighted.Count -eq 1 -and [object]::ReferenceEquals($highlighted[0], $nodes[599])) 'A query typed mid-pass must cancel stale work and finish only its own highlights.'
     $cancellation = New-Object Threading.CancellationTokenSource
     $task = Start-Render $large $cancellation.Token
     $cancellation.Cancel()

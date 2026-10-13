@@ -75,6 +75,11 @@ public static class NativeHeadingSearchProbe
         new Heading { Start = 5020, End = 5040, Level = 1, Text = "Adjacent second\r" }
     };
     public static int ExecuteCount { get; private set; }
+    public static int SelectCount { get; private set; }
+    public static int ScrollCount { get; private set; }
+    public static int LastScrolledStart { get; private set; }
+    public static int ActivateCount { get; private set; }
+    private static Action selectAction;
 
     private static Word.Range Range(Cursor cursor)
     {
@@ -95,6 +100,10 @@ public static class NativeHeadingSearchProbe
                     cursor.Selected = null;
                     return null;
                 case "get_Find": return Find(cursor);
+                case "Select":
+                    SelectCount++;
+                    if (selectAction != null) selectAction();
+                    return null;
                 case "get_Paragraphs":
                     if (cursor.Selected == null)
                         return Proxy<Word.Paragraphs>(countCall =>
@@ -183,6 +192,12 @@ public static class NativeHeadingSearchProbe
                 if (call.MethodName == "get_Text") return "TOC entry " + level + "\t" + level + "\r";
                 if (call.MethodName == "get_Start") return level * 20;
                 if (call.MethodName == "get_Duplicate") return range;
+                if (call.MethodName == "Select")
+                {
+                    SelectCount++;
+                    if (selectAction != null) selectAction();
+                    return null;
+                }
                 throw new NotSupportedException(call.MethodName);
             });
             paragraphs.Add(Proxy<Word.Paragraph>(call =>
@@ -247,6 +262,30 @@ public static class NativeHeadingSearchProbe
         {
             if (call.MethodName == "get_Document") return document;
             if (call.MethodName == "get_Hwnd") return 404;
+            if (call.MethodName == "ScrollIntoView")
+            {
+                ScrollCount++;
+                LastScrolledStart = ((Word.Range)call.Args[0]).Start;
+                if (!Equals(call.Args[1], true)) throw new Exception("Navigation must reveal the start of the target range.");
+                return null;
+            }
+            throw new NotSupportedException(call.MethodName);
+        });
+    }
+
+    public static Word.Application CreateNavigationApplication(object window, Action onSelect)
+    {
+        SelectCount = ScrollCount = ActivateCount = 0;
+        LastScrolledStart = -1;
+        selectAction = onSelect;
+        return Proxy<Word.Application>(call =>
+        {
+            if (call.MethodName == "get_ActiveWindow") return window;
+            if (call.MethodName == "Activate")
+            {
+                ActivateCount++;
+                return null;
+            }
             throw new NotSupportedException(call.MethodName);
         });
     }

@@ -74,6 +74,8 @@
                Padding="0" VerticalAlignment="Center" />
         <TextBox x:Name="SearchTextBox" Grid.Row="2" Margin="0,0,0,4"
                  VerticalContentAlignment="Center" TextChanged="SearchTextBox_TextChanged"
+                 PreviewMouseUp="SearchTextBox_PreviewMouseUp"
+                 PreviewKeyDown="SearchTextBox_PreviewKeyDown"
                  AutomationProperties.Name="Search for" />
         <Grid x:Name="ScanStatus" Grid.Row="3" Visibility="Collapsed" Margin="0,2,0,6">
             <Grid.ColumnDefinitions>

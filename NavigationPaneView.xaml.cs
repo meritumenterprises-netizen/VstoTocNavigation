@@ -8,6 +8,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Word = Microsoft.Office.Interop.Word;
@@ -21,6 +22,11 @@ namespace VstoTocNavigation
         private readonly List<TreeViewItem> nodes = new List<TreeViewItem>();
         private readonly DispatcherTimer documentRefreshTimer;
         private bool scrollPending;
+        private int focusRequestVersion;
+        private int highlightVersion;
+        private bool highlightRequestPending;
+        private bool highlightScrollRequested;
+        private HwndSource diagnosticSource;
         private Word.Document displayedDocument;
         private bool displayedHeadings;
         private CancellationTokenSource refreshCancellation;
@@ -76,21 +82,57 @@ namespace VstoTocNavigation
             documentRefreshTimer.Tick += DocumentRefreshTimer_Tick;
             Loaded += (sender, args) =>
             {
+                PaneFocusDiagnostics.Record(this, "pane_loaded");
+                diagnosticSource = PresentationSource.FromVisual(this) as HwndSource;
+                diagnosticSource?.AddHook(DiagnosticWindowProc);
                 UpdateDocumentWatcher();
                 RefreshTree();
                 QueueScrollToFirstMatch();
             };
             Unloaded += (sender, args) =>
             {
+                if (diagnosticSource != null && !diagnosticSource.IsDisposed)
+                    diagnosticSource.RemoveHook(DiagnosticWindowProc);
+                diagnosticSource = null;
                 documentRefreshTimer.Stop();
                 CancelRefresh();
             };
             IsVisibleChanged += (sender, args) => UpdateDocumentWatcher();
+            PreviewMouseDown += (sender, args) =>
+            {
+                focusRequestVersion++;
+                PaneFocusDiagnostics.Record(this, "mouse_down source=" + args.OriginalSource.GetType().Name);
+            };
+            PreviewKeyDown += (sender, args) =>
+            {
+                focusRequestVersion++;
+                PaneFocusDiagnostics.Record(this, "wpf_key_down readOnly=" + SearchTextBox.IsReadOnly);
+            };
+            PreviewTextInput += (sender, args) => PaneFocusDiagnostics.Record(this, "wpf_text_input");
         }
 
         public void RefreshTree()
         {
             QueueRefresh(false);
+        }
+
+        private IntPtr DiagnosticWindowProc(IntPtr window, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
+        {
+            string category = null;
+            switch (message)
+            {
+                case 0x0100: category = "native_key_down"; break;
+                case 0x0101: category = "native_key_up"; break;
+                case 0x0102: category = "native_char"; break;
+                case 0x0104: category = "native_sys_key_down"; break;
+                case 0x0106: category = "native_sys_char"; break;
+                case 0x010D: category = "native_ime_start"; break;
+                case 0x010E: category = "native_ime_end"; break;
+                case 0x010F: category = "native_ime_composition"; break;
+            }
+            if (category != null)
+                PaneFocusDiagnostics.Record(this, category);
+            return IntPtr.Zero;
         }
 
         public void InitializeDocument(Word.Document document)
@@ -255,6 +297,8 @@ namespace VstoTocNavigation
 
         private void ClearDisplayedTree()
         {
+            highlightVersion++;
+            highlightScrollRequested = false;
             ResultsTree.ItemsSource = null;
             ResultsTree.Items.Clear();
         }
@@ -305,8 +349,7 @@ namespace VstoTocNavigation
             tocRangeSnapshots = cache.TocSnapshots;
             renderIncomplete = false;
             ScanStatus.Visibility = Visibility.Collapsed;
-            if (cache.SearchText != SearchTextBox.Text)
-                UpdateHighlights(false);
+            UpdateHighlights(false);
             Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
             {
                 if (ReferenceEquals(displayedDocument, cache.Document) && displayedHeadings == cache.Headings && !renderIncomplete)
@@ -363,7 +406,7 @@ namespace VstoTocNavigation
                     Text = entry.Text
                 };
                 TreeViewItem node = new TreeViewItem { Header = header, Tag = entry, IsExpanded = true };
-                header.MouseLeftButtonDown += (sender, args) =>
+                header.MouseLeftButtonUp += (sender, args) =>
                 {
                     node.IsSelected = true;
                     NavigateToEntry((NavigationEntry)node.Tag);
@@ -623,23 +666,109 @@ namespace VstoTocNavigation
             return (pageSeparator < 0 ? text : text.Substring(0, pageSeparator)).Trim();
         }
 
+        internal event EventHandler PaneFocusRequested;
+
+        private void SearchTextBox_PreviewMouseUp(object sender, MouseButtonEventArgs e)
+        {
+            if (e.ChangedButton != MouseButton.Left)
+                return;
+
+            PaneFocusDiagnostics.Record(this, "search_mouse_up");
+            RequestPaneFocus(SearchTextBox, DispatcherPriority.Input);
+        }
+
+        private void RequestPaneFocus(FrameworkElement target, DispatcherPriority priority)
+        {
+            int version = ++focusRequestVersion;
+            Dispatcher.BeginInvoke(priority, new Action(() =>
+            {
+                if (version != focusRequestVersion || !target.IsLoaded || !target.IsVisible)
+                    return;
+                if (target.IsKeyboardFocused && PaneFocusDiagnostics.HasNativeFocus(target))
+                    return;
+
+                TextBox textBox = target as TextBox;
+                int selectionStart = textBox?.SelectionStart ?? 0;
+                int selectionLength = textBox?.SelectionLength ?? 0;
+                int caretIndex = textBox?.CaretIndex ?? 0;
+                PaneFocusDiagnostics.Record(this, "focus_before target=" + target.GetType().Name + ":" + target.Name);
+                PaneFocusRequested?.Invoke(this, EventArgs.Empty);
+                // Word can retain a native focus owner while WPF still remembers the previous element.
+                Keyboard.ClearFocus();
+                bool focused = target.Focus();
+                if (focused && textBox != null)
+                {
+                    if (selectionLength == 0 && textBox.CaretIndex != caretIndex)
+                        textBox.CaretIndex = caretIndex;
+                    else if (selectionLength > 0 &&
+                        (textBox.SelectionStart != selectionStart || textBox.SelectionLength != selectionLength))
+                        textBox.Select(selectionStart, selectionLength);
+                }
+                PaneFocusDiagnostics.Record(this, "focus_after success=" + focused);
+            }));
+        }
+
         private void SearchTextBox_TextChanged(object sender, TextChangedEventArgs e)
         {
+            PaneFocusDiagnostics.Record(this, "search_text_changed");
             if (ResultsTree != null)
                 UpdateHighlights();
         }
 
+        private void SearchTextBox_PreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Enter)
+            {
+                UpdateHighlights();
+                e.Handled = true;
+            }
+        }
+
         private void UpdateHighlights(bool scrollToMatch = true)
         {
-            foreach (TreeViewItem node in nodes)
-                HighlightNode(node);
-            if (scrollToMatch)
+            highlightVersion++;
+            highlightScrollRequested |= scrollToMatch;
+            if (highlightRequestPending)
+                return;
+            highlightRequestPending = true;
+            Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+            {
+                highlightRequestPending = false;
+                bool scroll = highlightScrollRequested;
+                highlightScrollRequested = false;
+                HighlightBatch(nodes.ToArray(), 0, highlightVersion, SearchTextBox.Text.Trim(), scroll);
+            }));
+        }
+
+        private void HighlightBatch(TreeViewItem[] snapshot, int index, int version, string query, bool scrollToMatch)
+        {
+            if (version != highlightVersion)
+                return;
+            Stopwatch batch = Stopwatch.StartNew();
+            int processed = 0;
+            while (index < snapshot.Length)
+            {
+                HighlightNode(snapshot[index++], query);
+                if (++processed >= 16 || batch.ElapsedMilliseconds >= 4)
+                    break;
+            }
+            if (index < snapshot.Length)
+            {
+                // Let input and caret rendering run before the next group of tree labels.
+                Dispatcher.BeginInvoke(DispatcherPriority.Background,
+                    new Action(() => HighlightBatch(snapshot, index, version, query, scrollToMatch)));
+            }
+            else if (scrollToMatch)
                 QueueScrollToFirstMatch();
         }
 
         private void HighlightNode(TreeViewItem node)
         {
-            string query = SearchTextBox.Text.Trim();
+            HighlightNode(node, SearchTextBox.Text.Trim());
+        }
+
+        private void HighlightNode(TreeViewItem node, string query)
+        {
             TextBlock header = (TextBlock)node.Header;
             string text = ((NavigationEntry)node.Tag).Text;
             header.Text = text;
@@ -893,11 +1022,17 @@ namespace VstoTocNavigation
         {
             try
             {
+                FrameworkElement paneTarget = Keyboard.FocusedElement as FrameworkElement;
+                if (paneTarget == null || !IsKeyboardFocusWithin)
+                    paneTarget = nodes.Find(node => node.IsSelected) ?? (FrameworkElement)SearchTextBox;
                 Word.Range range = entry.Range;
+                PaneFocusDiagnostics.Record(this, "navigate_before_select");
                 range.Select();
+                PaneFocusDiagnostics.Record(this, "navigate_after_select");
                 Word.Window window = wordWindow ?? wordApplication.ActiveWindow;
                 window.ScrollIntoView(range, true);
-                wordApplication.Activate();
+                PaneFocusDiagnostics.Record(this, "navigate_after_scroll");
+                RequestPaneFocus(paneTarget, DispatcherPriority.ContextIdle);
             }
             catch (Exception ex)
             {

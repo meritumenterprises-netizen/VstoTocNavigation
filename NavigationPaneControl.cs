@@ -8,6 +8,7 @@ namespace VstoTocNavigation
     public sealed class NavigationPaneControl : UserControl
     {
         private readonly NavigationPaneView view;
+        private readonly ElementHost host;
 
         public NavigationPaneControl(Word.Application wordApplication)
             : this(wordApplication, null)
@@ -17,12 +18,23 @@ namespace VstoTocNavigation
         public NavigationPaneControl(Word.Application wordApplication, Word.Window wordWindow)
         {
             view = new NavigationPaneView(wordApplication, wordWindow);
-            Controls.Add(new ElementHost
+            host = new ElementHost
             {
                 Dock = DockStyle.Fill,
                 BackColorTransparent = false,
                 Child = view
-            });
+            };
+            Controls.Add(host);
+            view.PaneFocusRequested += (sender, args) =>
+            {
+                if (!IsDisposed && !host.IsDisposed)
+                {
+                    ActiveControl = host;
+                    host.Select();
+                    bool focused = host.Focus();
+                    PaneFocusDiagnostics.Record(view, "host_focus=" + focused);
+                }
+            };
         }
 
         public void RefreshTree()

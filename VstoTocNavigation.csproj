@@ -227,10 +227,12 @@
       <SubType>Code</SubType>
     </Compile>
     <Compile Include="NavigationItemsPanel.cs" />
+    <Compile Include="PaneFocusDiagnostics.cs" />
     <Compile Include="TocXmlParser.cs" />
     <Compile Include="NavigationPaneControl.cs">
       <SubType>UserControl</SubType>
     </Compile>
+    <None Include="README.md" />
     <None Include="ThisAddIn.Designer.xml">
       <DependentUpon>ThisAddIn.cs</DependentUpon>
     </None>

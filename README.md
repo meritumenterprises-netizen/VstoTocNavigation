@@ -41,17 +41,24 @@ In TOC mode, a document without a table-of-contents object displays
 document for TOC styles when no such object exists.
 
 Click a node's text to select its Word range and scroll that document window to
-it. You can also press **Enter** on a selected node. TOC navigation stays within
+it. The pane restores its keyboard focus after navigation without clearing the
+Word selection. Clicking **Search for** restores editing focus only if needed,
+without resetting an already focused editor or its caret/selection.
+You can also press **Enter** on a selected tree node. TOC navigation stays within
 the TOC rather than following its hyperlink to the corresponding heading.
 
 ## Search
 
 - Matching substrings are highlighted in yellow as you type, including repeated
   matches within the same node.
+- Highlight updates are queued in small UI batches so editing and caret rendering
+  do not wait for a full tree redraw; newer queries replace unfinished updates.
 - Matching is case-insensitive and uses the current culture. Leading and
   trailing spaces in the query are ignored.
 - Search highlights the tree; it does not filter out nonmatching nodes.
 - An empty search box shows the entire tree without search highlights.
+- Press **Enter** in the search box to repeat the current search, including
+  revealing the first matching node if you have scrolled away from it.
 - If the first matching node is outside the visible tree area, the pane scrolls
   to reveal it near the bottom, with up to two following visible nodes beneath
   it. Its ancestors are expanded as needed.
@@ -131,11 +138,19 @@ After building the Debug configuration, run the checks from the project root:
 
 ```powershell
 powershell.exe -NoProfile -STA -File .\tests\Verify-WpfPane.ps1
+powershell.exe -NoProfile -STA -File .\tests\Verify-PaneFocus.ps1
 powershell.exe -NoProfile -STA -File .\tests\Verify-TextRendering.ps1
 ```
 
 These checks use Windows PowerShell and .NET Framework. They cover WPF tree
 behavior, search highlights, caching, mode-specific Rebuild, TOC XML parsing,
-native heading-search behavior, document/window lifecycle, and offscreen text
+native heading-search behavior, document/window lifecycle, search focus recovery
+after navigation, native character input, and offscreen text
 rendering. Word interactions are tested with COM-interface mocks; these checks
 do not replace live Word testing or verify monitor-specific Office DPI scaling.
+
+For diagnosing Office focus handoffs, the add-in writes up to 400 metadata-only
+records per process to `%TEMP%\VstoTocNavigation-focus-<process-id>.log`. Records
+include the loaded build ID, window handles, focused control types, and mouse
+capture state; document content and search text are not recorded.
+Log writes run in the background rather than inside keyboard/edit handlers.
