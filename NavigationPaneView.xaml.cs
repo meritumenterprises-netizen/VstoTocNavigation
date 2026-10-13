@@ -1187,7 +1187,14 @@ namespace VstoTocNavigation
                 range.Select();
                 PaneFocusDiagnostics.Record(this, "navigate_after_select");
                 Word.Window window = wordWindow ?? wordApplication.ActiveWindow;
-                window.ScrollIntoView(range, true);
+                Word.Range scrollRange = range;
+                if (ModeSwitch.IsChecked == true)
+                {
+                    // A visible short range may not move; a longer range requests start alignment.
+                    scrollRange = range.Duplicate;
+                    scrollRange.SetRange(range.Start, window.Document.Content.End);
+                }
+                window.ScrollIntoView(scrollRange, true);
                 PaneFocusDiagnostics.Record(this, "navigate_after_scroll");
                 RequestPaneFocus(paneTarget, DispatcherPriority.ContextIdle);
             }

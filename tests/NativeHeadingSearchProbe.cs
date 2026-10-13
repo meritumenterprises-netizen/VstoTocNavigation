@@ -78,6 +78,8 @@ public static class NativeHeadingSearchProbe
     public static int SelectCount { get; private set; }
     public static int ScrollCount { get; private set; }
     public static int LastScrolledStart { get; private set; }
+    public static int LastScrolledEnd { get; private set; }
+    public static int LastSelectedEnd { get; private set; }
     public static int ActivateCount { get; private set; }
     private static Action selectAction;
 
@@ -123,6 +125,7 @@ public static class NativeHeadingSearchProbe
                 case "get_Find": return Find(cursor);
                 case "Select":
                     SelectCount++;
+                    LastSelectedEnd = cursor.End;
                     if (selectAction != null) selectAction();
                     return null;
                 case "get_Paragraphs":
@@ -200,6 +203,12 @@ public static class NativeHeadingSearchProbe
         return range.Start;
     }
 
+    public static int ReadEntryEnd(object entry)
+    {
+        Word.Range range = (Word.Range)entry.GetType().GetProperty("Range").GetValue(entry, null);
+        return range.End;
+    }
+
     public static Word.Document CreateNavigationDocument()
     {
         List<Word.Paragraph> paragraphs = new List<Word.Paragraph>();
@@ -217,10 +226,12 @@ public static class NativeHeadingSearchProbe
                 if (call.MethodName == "get_Style") return style;
                 if (call.MethodName == "get_Text") return "TOC entry " + level + "\t" + level + "\r";
                 if (call.MethodName == "get_Start") return level * 20;
+                if (call.MethodName == "get_End") return level * 20 + 10;
                 if (call.MethodName == "get_Duplicate") return range;
                 if (call.MethodName == "Select")
                 {
                     SelectCount++;
+                    LastSelectedEnd = level * 20 + 10;
                     if (selectAction != null) selectAction();
                     return null;
                 }
@@ -301,6 +312,7 @@ public static class NativeHeadingSearchProbe
             {
                 ScrollCount++;
                 LastScrolledStart = ((Word.Range)call.Args[0]).Start;
+                LastScrolledEnd = ((Word.Range)call.Args[0]).End;
                 if (!Equals(call.Args[1], true)) throw new Exception("Navigation must reveal the start of the target range.");
                 return null;
             }
@@ -312,6 +324,7 @@ public static class NativeHeadingSearchProbe
     {
         SelectCount = ScrollCount = ActivateCount = 0;
         LastScrolledStart = -1;
+        LastScrolledEnd = LastSelectedEnd = -1;
         selectAction = onSelect;
         return Proxy<Word.Application>(call =>
         {

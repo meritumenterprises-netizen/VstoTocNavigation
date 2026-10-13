@@ -125,6 +125,13 @@ try {
         Click-Element $header
         Assert ([NativeHeadingSearchProbe]::ScrollCount -eq $before + 1) 'Mouse release must scroll to the document range.'
         Assert ([NativeHeadingSearchProbe]::LastScrolledStart -eq [NativeHeadingSearchProbe]::ReadEntryStart($nodes[0].Tag)) 'Scroll-only navigation must still target the clicked heading or TOC entry.'
+        $entryEnd = [NativeHeadingSearchProbe]::ReadEntryEnd($nodes[0].Tag)
+        if ($headings) {
+            Assert ([NativeHeadingSearchProbe]::LastScrolledEnd -eq 100000) 'Headings navigation must extend the separate scroll range to the document end to request top alignment.'
+        } else {
+            Assert ([NativeHeadingSearchProbe]::LastScrolledEnd -eq $entryEnd) 'TOC navigation must keep scrolling only its original entry range.'
+        }
+        Assert ([NativeHeadingSearchProbe]::LastSelectedEnd -eq $entryEnd -and [NativeHeadingSearchProbe]::ReadEntryEnd($nodes[0].Tag) -eq $entryEnd) 'Top alignment must not expand the selected heading or modify its cached navigation range.'
         Assert ([NativeHeadingSearchProbe]::SelectCount -eq $selectedBefore + 1) 'Tree navigation must highlight its Word range.'
         Assert ($selectionProbe.FocusReachedWord) 'Test must reproduce Word taking focus when its range is selected.'
         Assert ([PaneFocusNative]::GetFocus() -eq $source.Handle) 'Navigation must restore the pane after Word takes native focus, without clearing Word selection.'
@@ -191,6 +198,7 @@ try {
         $key.RoutedEvent = [Windows.UIElement]::KeyDownEvent
         $nodes[0].RaiseEvent($key)
         Assert ([NativeHeadingSearchProbe]::ScrollCount -eq $before + 2 -and [NativeHeadingSearchProbe]::SelectCount -eq $selectedBefore + 2) 'Enter must scroll to and highlight the selected node in Word.'
+        Assert ([NativeHeadingSearchProbe]::LastScrolledEnd -eq $(if ($headings) { 100000 } else { $entryEnd })) 'Keyboard navigation must use the same mode-specific scroll alignment as clicking.'
     }
     Assert ([NativeHeadingSearchProbe]::ScrollCount -eq 4) 'Mouse and keyboard navigation must still scroll Word in both modes.'
     Write-Output 'PASS: heading/TOC navigation with Word range selection; search-focus recovery; caret/selection preservation; middle insertion and repeated Backspace; search Enter preserves document selection. Word calls are mocked.'

@@ -41,7 +41,10 @@ In TOC mode, a document without a table-of-contents object displays
 document for TOC styles when no such object exists.
 
 Click a node's text to select its Word range and scroll that document window to
-it. The pane restores its keyboard focus after navigation without clearing the
+it. In Headings mode, navigation requests that the heading appear at the top of
+the document view, rather than merely making it visible. Word's scroll limits
+still apply near the end of the document. The pane restores its keyboard focus
+after navigation without clearing the
 Word selection. Clicking **Search for** restores editing focus only if needed,
 without resetting an already focused editor or its caret/selection.
 You can also press **Enter** on a selected tree node. TOC navigation stays within
