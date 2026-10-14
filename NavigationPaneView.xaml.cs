@@ -45,6 +45,11 @@ namespace VstoTocNavigation
         private List<TocRangeSnapshot> tocRangeSnapshots = new List<TocRangeSnapshot>();
         private readonly List<Word.Range> headingEditRanges = new List<Word.Range>();
         private string[] headingStyleNames;
+        private Word.Range pendingDocumentSelection;
+        private Word.Document pendingSelectionDocument;
+        private bool documentSelectionSyncPending;
+        private bool pendingSelectionHeadings;
+        private bool navigatingToEntry;
 
         private sealed class TocRangeSnapshot
         {
@@ -165,6 +170,8 @@ namespace VstoTocNavigation
             tocRangeSnapshots = new List<TocRangeSnapshot>();
             headingEditRanges.Clear();
             headingStyleNames = null;
+            pendingDocumentSelection = null;
+            pendingSelectionDocument = null;
             displayedHeadings = false;
             scanningHeadings = false;
             renderIncomplete = false;
@@ -272,6 +279,7 @@ namespace VstoTocNavigation
                 {
                     refreshCancellation = null;
                     ScanStatus.Visibility = Visibility.Collapsed;
+                    QueueDocumentSelectionSync();
                 }
                 cancellation.Dispose();
             }
@@ -361,6 +369,7 @@ namespace VstoTocNavigation
                         viewer.ScrollToVerticalOffset(cache.ScrollOffset);
                 }
             }));
+            QueueDocumentSelectionSync();
         }
 
         public void RemoveDocumentCache(Word.Document document)
@@ -463,6 +472,8 @@ namespace VstoTocNavigation
 
         private void ModeSwitch_Changed(object sender, RoutedEventArgs e)
         {
+            pendingDocumentSelection = null;
+            pendingSelectionDocument = null;
             QueueRefresh(false);
             UpdateDocumentWatcher();
         }
@@ -491,6 +502,8 @@ namespace VstoTocNavigation
             headingCaches.Clear();
             tocCaches.Clear();
             headingEditRanges.Clear();
+            pendingDocumentSelection = null;
+            pendingSelectionDocument = null;
         }
 
         private void DocumentRefreshTimer_Tick(object sender, EventArgs e)
@@ -514,6 +527,105 @@ namespace VstoTocNavigation
             }
             // Keep live ranges so an edit is still checked if the user immediately moves elsewhere.
             headingEditRanges.Add(tracked);
+        }
+
+        public void SynchronizeDocumentSelection(Word.Range range)
+        {
+            if (stopped || navigatingToEntry ||
+                range.StoryType != Word.WdStoryType.wdMainTextStory)
+                return;
+            // A document click supersedes an older queued task-pane focus restoration.
+            focusRequestVersion++;
+            pendingDocumentSelection = range.Duplicate;
+            pendingSelectionDocument = contextDocument;
+            pendingSelectionHeadings = ModeSwitch.IsChecked == true;
+            QueueDocumentSelectionSync();
+        }
+
+        private void QueueDocumentSelectionSync()
+        {
+            if (documentSelectionSyncPending || pendingDocumentSelection == null || stopped)
+                return;
+            documentSelectionSyncPending = true;
+            Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+            {
+                documentSelectionSyncPending = false;
+                if (stopped || (ModeSwitch.IsChecked == true) != pendingSelectionHeadings ||
+                    displayedHeadings != pendingSelectionHeadings || renderIncomplete ||
+                    refreshCancellation != null || refreshRequestPending ||
+                    !ReferenceEquals(pendingSelectionDocument, displayedDocument) || pendingDocumentSelection == null)
+                    return;
+                try
+                {
+                    Word.Paragraph paragraph = pendingDocumentSelection.Paragraphs.First;
+                    int position = paragraph.Range.Start;
+                    if (!displayedHeadings && !IsInsideTableOfContents(position))
+                        return;
+                    int low = 0;
+                    int high = nodes.Count - 1;
+                    while (low <= high)
+                    {
+                        int middle = low + (high - low) / 2;
+                        TreeViewItem node = nodes[middle];
+                        NavigationEntry entry = (NavigationEntry)node.Tag;
+                        int start = entry.Range.Start;
+                        if (start < position)
+                            low = middle + 1;
+                        else if (start > position)
+                            high = middle - 1;
+                        else
+                        {
+                            if (displayedHeadings)
+                            {
+                                EnsureHeadingStyleNames(displayedDocument);
+                                if (GetHeadingLevel(paragraph) != entry.Level)
+                                    return;
+                            }
+                            node.IsSelected = true;
+                            NavigationTreeCache cache;
+                            Dictionary<Word.Document, NavigationTreeCache> caches = displayedHeadings ? headingCaches : tocCaches;
+                            if (caches.TryGetValue(displayedDocument, out cache))
+                                cache.SelectedNode = node;
+                            if (IsLoaded)
+                            {
+                                for (TreeViewItem parent = LogicalTreeHelper.GetParent(node) as TreeViewItem;
+                                     parent != null; parent = LogicalTreeHelper.GetParent(parent) as TreeViewItem)
+                                    parent.IsExpanded = true;
+                                RealizeNode(node);
+                                ((TextBlock)node.Header).BringIntoView();
+                            }
+                            return;
+                        }
+                    }
+                }
+                catch (COMException)
+                {
+                    // Word may be editing the range; never navigate or rebuild from a selection event.
+                }
+            }));
+        }
+
+        private bool IsInsideTableOfContents(int position)
+        {
+            Word.TablesOfContents tocs = displayedDocument.TablesOfContents;
+            for (int index = 1; index <= tocs.Count; index++)
+            {
+                Word.Range range = tocs[index].Range;
+                if (position >= range.Start && position < range.End)
+                    return true;
+            }
+            return false;
+        }
+
+        private void EnsureHeadingStyleNames(Word.Document document)
+        {
+            if (headingStyleNames == null)
+                headingStyleNames = new[]
+                {
+                    document.Styles[Word.WdBuiltinStyle.wdStyleHeading1].NameLocal,
+                    document.Styles[Word.WdBuiltinStyle.wdStyleHeading2].NameLocal,
+                    document.Styles[Word.WdBuiltinStyle.wdStyleHeading3].NameLocal
+                };
         }
 
         private int GetHeadingLevel(Word.Paragraph paragraph)
@@ -542,15 +654,7 @@ namespace VstoTocNavigation
             NavigationTreeCache cache;
             if (!headingCaches.TryGetValue(document, out cache))
                 return;
-            if (headingStyleNames == null)
-            {
-                headingStyleNames = new[]
-                {
-                    document.Styles[Word.WdBuiltinStyle.wdStyleHeading1].NameLocal,
-                    document.Styles[Word.WdBuiltinStyle.wdStyleHeading2].NameLocal,
-                    document.Styles[Word.WdBuiltinStyle.wdStyleHeading3].NameLocal
-                };
-            }
+            EnsureHeadingStyleNames(document);
 
             Dictionary<int, int> knownHeadings = new Dictionary<int, int>();
             Stopwatch batch = Stopwatch.StartNew();
@@ -1177,6 +1281,9 @@ namespace VstoTocNavigation
 
         private void NavigateToEntry(NavigationEntry entry)
         {
+            navigatingToEntry = true;
+            pendingDocumentSelection = null;
+            pendingSelectionDocument = null;
             try
             {
                 FrameworkElement paneTarget = Keyboard.FocusedElement as FrameworkElement;
@@ -1201,6 +1308,10 @@ namespace VstoTocNavigation
             catch (Exception ex)
             {
                 MessageBox.Show(ex.Message, "Unable to navigate", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+            finally
+            {
+                navigatingToEntry = false;
             }
         }
     }

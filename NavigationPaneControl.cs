@@ -48,10 +48,13 @@ namespace VstoTocNavigation
             view.RemoveDocumentCache(document);
         }
 
-        public void TrackHeadingEditRange(Word.Range range)
+        public void DocumentSelectionChanged(Word.Range range)
         {
             if (!IsDisposed)
+            {
                 view.TrackHeadingEditRange(range);
+                view.SynchronizeDocumentSelection(range);
+            }
         }
 
         public void InitializeDocument(Word.Document document)

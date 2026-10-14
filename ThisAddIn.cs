@@ -181,7 +181,7 @@ namespace VstoTocNavigation
             {
                 WindowPane pane;
                 if (windowPanes.TryGetValue(Application.ActiveWindow.Hwnd, out pane))
-                    pane.Control.TrackHeadingEditRange(selection.Range);
+                    pane.Control.DocumentSelectionChanged(selection.Range);
             }
             catch (COMException)
             {

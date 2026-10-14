@@ -118,6 +118,25 @@ try {
         $null = $paneHost.Focus()
         $null = $search.Focus()
         Pump
+        & {
+            $viewType.GetField('stopped', $flags).SetValue($view, $false)
+            $viewType.GetField('displayedHeadings', $flags).SetValue($view, $headings)
+            $viewType.GetField('displayedDocument', $flags).SetValue($view, $document.PSObject.BaseObject)
+            $viewType.GetField('contextDocument', $flags).SetValue($view, $document.PSObject.BaseObject)
+            $null = [PaneFocusNative]::SetFocus($wordSurface.Handle)
+            $scrollsBeforeSync = [NativeHeadingSearchProbe]::ScrollCount
+            $selectionsBeforeSync = [NativeHeadingSearchProbe]::SelectCount
+            $documentClick = $nodes[2].Tag.GetType().GetProperty('Range').GetValue($nodes[2].Tag, $null)
+            $null = $viewType.GetMethod('SynchronizeDocumentSelection').Invoke($view, [object[]]@($documentClick.PSObject.BaseObject))
+            Pump
+            Assert ($nodes[2].IsSelected) 'Clicking a heading or TOC entry in Word must select its matching tree node.'
+            Assert ([PaneFocusNative]::GetFocus() -eq $wordSurface.Handle) 'Document-to-tree synchronization must not steal native focus from Word.'
+            Assert ([NativeHeadingSearchProbe]::ScrollCount -eq $scrollsBeforeSync -and [NativeHeadingSearchProbe]::SelectCount -eq $selectionsBeforeSync) 'Selecting a tree node from Word must not navigate back into Word.'
+            $viewType.GetField('stopped', $flags).SetValue($view, $true)
+            $null = $paneHost.Focus()
+            $null = $search.Focus()
+            Pump
+        }
         $before = [NativeHeadingSearchProbe]::ScrollCount
         $selectedBefore = [NativeHeadingSearchProbe]::SelectCount
         $source = [Windows.PresentationSource]::FromVisual($search)

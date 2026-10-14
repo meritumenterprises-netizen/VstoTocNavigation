@@ -50,6 +50,18 @@ without resetting an already focused editor or its caret/selection.
 You can also press **Enter** on a selected tree node. TOC navigation stays within
 the TOC rather than following its hyperlink to the corresponding heading.
 
+In Headings mode, clicking a Heading 1, Heading 2, or Heading 3 in Word selects
+and highlights its matching tree node. Collapsed ancestors expand and offscreen
+nodes are brought into view. Matching uses document positions, not titles, so
+duplicate heading texts remain distinct. This does not move Word's selection,
+scroll Word again, steal keyboard focus, change the search query, or rebuild a
+cache. Ordinary text and higher heading levels leave the tree selection unchanged.
+
+In TOC mode, clicking an entry inside Word's table of contents likewise highlights
+and reveals its matching tree node, expanding parents as needed. Clicking a
+heading or ordinary text outside the TOC does not change the TOC tree selection.
+This synchronization preserves Word focus, the search query, and the existing cache.
+
 ## Search
 
 - Matching substrings are highlighted in yellow as you type, including repeated
@@ -151,6 +163,7 @@ After building the Debug configuration, run the checks from the project root:
 powershell.exe -NoProfile -STA -File .\tests\Verify-WpfPane.ps1
 powershell.exe -NoProfile -STA -File .\tests\Verify-PaneFocus.ps1
 powershell.exe -NoProfile -STA -File .\tests\Verify-DocumentEdits.ps1
+powershell.exe -NoProfile -STA -File .\tests\Verify-HeadingSelection.ps1
 powershell.exe -NoProfile -STA -File .\tests\Verify-TextRendering.ps1
 ```
 

@@ -32,6 +32,8 @@ public sealed class EditingChangeProbe
         new ParagraphState { Start = 300, Text = "Ordinary conclusion" }
     };
     public readonly List<string> TocRows = new List<string> { "First heading\t1", "Second heading\t2" };
+    public readonly List<int> TocLevels = new List<int>();
+    public int TocParagraphLookups;
     public int[] SelectionIndexes = { 0 };
     public bool HasToc = true;
     public bool RejectHeadingStyles;
@@ -42,6 +44,30 @@ public sealed class EditingChangeProbe
     public Word.Document Document { get; private set; }
     public Word.Window Window { get; private set; }
     public Word.Range SelectionRange { get { return Range(new Cursor { Selected = SelectionIndexes.Select(i => Paragraphs[i]).ToList() }); } }
+
+    public Word.Range TocSelectionRange(int index)
+    {
+        Word.Range range = null;
+        range = Proxy<Word.Range>(call =>
+        {
+            if (call.MethodName == "get_Start") return 8000 + index * 80;
+            if (call.MethodName == "get_End") return 8000 + index * 80 + TocRows[index].Length + 1;
+            if (call.MethodName == "get_StoryType") return Word.WdStoryType.wdMainTextStory;
+            if (call.MethodName == "get_Text") return TocRows[index] + "\r";
+            if (call.MethodName == "get_Duplicate") return range;
+            if (call.MethodName == "get_Paragraphs") return Proxy<Word.Paragraphs>(paragraphs =>
+            {
+                if (paragraphs.MethodName == "get_First") return Proxy<Word.Paragraph>(paragraph =>
+                {
+                    if (paragraph.MethodName == "get_Range") return range;
+                    throw new NotSupportedException(paragraph.MethodName);
+                });
+                throw new NotSupportedException(paragraphs.MethodName);
+            });
+            throw new NotSupportedException(call.MethodName);
+        });
+        return range;
+    }
 
     private static T Proxy<T>(Func<IMethodCallMessage, object> call)
     {
@@ -134,14 +160,30 @@ public sealed class EditingChangeProbe
         });
         Word.Range tocRange = Proxy<Word.Range>(call =>
         {
+            if (call.MethodName == "get_Start") return 8000;
+            if (call.MethodName == "get_End") return 8000 + TocRows.Count * 80;
+            if (call.MethodName == "get_Paragraphs") return Proxy<Word.Paragraphs>(paragraphs =>
+            {
+                if (paragraphs.MethodName == "get_Item")
+                {
+                    TocParagraphLookups++;
+                    int index = Convert.ToInt32(paragraphs.Args[0]) - 1;
+                    return Proxy<Word.Paragraph>(paragraph =>
+                    {
+                        if (paragraph.MethodName == "get_Range") return TocSelectionRange(index);
+                        throw new NotSupportedException(paragraph.MethodName);
+                    });
+                }
+                throw new NotSupportedException(paragraphs.MethodName);
+            });
             if (call.MethodName == "get_Text") return string.Join("\r", TocRows) + "\r";
             if (call.MethodName == "get_WordOpenXML")
             {
                 TocXmlReads++;
                 XNamespace w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
                 return new XElement(w + "document", new XAttribute(XNamespace.Xmlns + "w", w),
-                    new XElement(w + "body", TocRows.Select(row => new XElement(w + "p",
-                        new XElement(w + "pPr", new XElement(w + "pStyle", new XAttribute(w + "val", "TOC1"))),
+                    new XElement(w + "body", TocRows.Select((row, index) => new XElement(w + "p",
+                        new XElement(w + "pPr", new XElement(w + "pStyle", new XAttribute(w + "val", "TOC" + (index < TocLevels.Count ? TocLevels[index] : 1)))),
                         new XElement(w + "r", new XElement(w + "t", row.Split('\t')[0]), new XElement(w + "tab"),
                             new XElement(w + "t", row.Split('\t')[1])))))).ToString();
             }

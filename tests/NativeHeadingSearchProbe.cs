@@ -227,6 +227,16 @@ public static class NativeHeadingSearchProbe
                 if (call.MethodName == "get_Text") return "TOC entry " + level + "\t" + level + "\r";
                 if (call.MethodName == "get_Start") return level * 20;
                 if (call.MethodName == "get_End") return level * 20 + 10;
+                if (call.MethodName == "get_StoryType") return Word.WdStoryType.wdMainTextStory;
+                if (call.MethodName == "get_Paragraphs") return Proxy<Word.Paragraphs>(paragraphCall =>
+                {
+                    if (paragraphCall.MethodName == "get_First") return Proxy<Word.Paragraph>(rangeCall =>
+                    {
+                        if (rangeCall.MethodName == "get_Range") return range;
+                        throw new NotSupportedException(rangeCall.MethodName);
+                    });
+                    throw new NotSupportedException(paragraphCall.MethodName);
+                });
                 if (call.MethodName == "get_Duplicate") return range;
                 if (call.MethodName == "Select")
                 {
@@ -259,6 +269,8 @@ public static class NativeHeadingSearchProbe
         });
         Word.Range tocRange = Proxy<Word.Range>(call =>
         {
+            if (call.MethodName == "get_Start") return 20;
+            if (call.MethodName == "get_End") return 70;
             if (call.MethodName == "get_Paragraphs") return tocParagraphs;
             if (call.MethodName == "get_Text") return "TOC entry 1\t1\rTOC entry 2\t2\rTOC entry 3\t3\r";
             if (call.MethodName == "get_WordOpenXML")
