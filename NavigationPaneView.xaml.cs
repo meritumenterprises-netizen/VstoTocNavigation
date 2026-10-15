@@ -404,7 +404,7 @@ namespace VstoTocNavigation
             renderIncomplete = true;
             ClearDisplayedTree();
             nodes.Clear();
-            await BuildNodesAsync(entries, token, node => ResultsTree.Items.Add(node), nodes);
+            await BuildNodesAsync(entries, token, node => ResultsTree.Items.Add(node), nodes, ModeSwitch.IsChecked == true);
 
             if (selectedIndex >= 0 && selectedIndex < nodes.Count && !nodes.Exists(node => node.IsSelected))
                 nodes[selectedIndex].IsSelected = true;
@@ -416,7 +416,7 @@ namespace VstoTocNavigation
         }
 
         private async Task BuildNodesAsync(List<NavigationEntry> entries, CancellationToken token,
-            Action<TreeViewItem> addRoot, List<TreeViewItem> targetNodes)
+            Action<TreeViewItem> addRoot, List<TreeViewItem> targetNodes, bool headings)
         {
             Stopwatch batch = Stopwatch.StartNew();
             int processed = 0;
@@ -446,10 +446,13 @@ namespace VstoTocNavigation
                     }
                 };
 
-                if (entry.Level == 1 || levelNodes[entry.Level - 2] == null)
+                TreeViewItem parent = entry.Level == 1 ? null : levelNodes[entry.Level - 2];
+                if (parent == null && headings && entry.Level == 3)
+                    parent = levelNodes[0];
+                if (parent == null)
                     addRoot(node);
                 else
-                    levelNodes[entry.Level - 2].Items.Add(node);
+                    parent.Items.Add(node);
 
                 HighlightNode(node);
                 targetNodes.Add(node);
@@ -792,7 +795,7 @@ namespace VstoTocNavigation
             {
                 updatedNodes = new List<TreeViewItem>();
                 roots = new List<TreeViewItem>();
-                await BuildNodesAsync(snapshot.Entries, token, roots.Add, updatedNodes);
+                await BuildNodesAsync(snapshot.Entries, token, roots.Add, updatedNodes, false);
             }
             token.ThrowIfCancellationRequested();
             foreach (TreeViewItem node in updatedNodes)

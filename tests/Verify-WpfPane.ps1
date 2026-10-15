@@ -299,6 +299,27 @@ try {
     Invoke-Snapshot $toc
     Assert ($nodes[0].IsSelected) 'Reordered TOC entries must preserve selection.'
 
+    $switch.IsChecked = $true
+    Pump-Layout
+    $timer.Stop()
+    $gaps = [Activator]::CreateInstance($snapshotType)
+    foreach ($level in @(3, 1, 3, 3, 2, 3, 1, 3, 3)) {
+        $gaps.Add([Activator]::CreateInstance($entryType, [object[]]@(('Heading level {0}' -f $level), $level, $null)))
+    }
+    Invoke-Render $gaps
+    Assert ($tree.Items.Count -eq 3) 'Only an orphan Heading 3 and the two Heading 1 nodes should be roots.'
+    Assert ([object]::ReferenceEquals([Windows.LogicalTreeHelper]::GetParent($nodes[2]), $nodes[1]) -and
+            [object]::ReferenceEquals([Windows.LogicalTreeHelper]::GetParent($nodes[3]), $nodes[1])) 'Consecutive Heading 3 nodes without Heading 2 must be siblings under the preceding Heading 1.'
+    Assert ([object]::ReferenceEquals([Windows.LogicalTreeHelper]::GetParent($nodes[5]), $nodes[4])) 'Heading 3 must still use Heading 2 when one exists.'
+    Assert ([object]::ReferenceEquals([Windows.LogicalTreeHelper]::GetParent($nodes[7]), $nodes[6]) -and
+            [object]::ReferenceEquals([Windows.LogicalTreeHelper]::GetParent($nodes[8]), $nodes[6])) 'A new Heading 1 must reset the previous Heading 2 parent.'
+    Assert ($nodes[2].Tag.Level -eq 3 -and $nodes[7].Tag.Level -eq 3) 'Grouping must preserve the original heading style levels.'
+    $switch.IsChecked = $false
+    Pump-Layout
+    $timer.Stop()
+    Invoke-Render $gaps
+    Assert ($tree.Items.Contains($nodes[2]) -and $tree.Items.Contains($nodes[7])) 'The Heading-only fallback must not change TOC grouping.'
+
     $large = [Activator]::CreateInstance($snapshotType)
     for ($number = 0; $number -lt 600; $number++) {
         $large.Add([Activator]::CreateInstance($entryType, [object[]]@(('Large heading {0}' -f $number), 1, $null)))
@@ -479,6 +500,7 @@ try {
         $cacheSwitch.IsChecked = $true
         Wait-Refresh $cacheView
         Assert ($cacheNodes.Count -eq 6) 'First Headings scan must populate its own cache.'
+        Assert ([object]::ReferenceEquals([Windows.LogicalTreeHelper]::GetParent($cacheNodes[1]), $cacheNodes[0])) 'Native Heading 3 matches without Heading 2 must be grouped under Heading 1.'
         $firstHeadingNode = $cacheNodes[0]
         $headingReads = [NativeHeadingSearchProbe]::ExecuteCount
         1..3 | ForEach-Object {

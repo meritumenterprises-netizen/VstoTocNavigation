@@ -36,7 +36,10 @@ recreated for windows that remain open, without restarting scans in healthy pane
 | Headings | Word's built-in Heading 1, Heading 2, and Heading 3 styles in the main document body | The heading itself in the document |
 
 Nodes appear in document order, with lower levels nested beneath their parent
-level. Branches are initially expanded and can be collapsed. TOC entries retain
+level. In Headings mode, when Heading 2 is absent beneath a Heading 1, following
+Heading 3 nodes are grouped directly under that Heading 1. A Heading 2, when
+present, remains the parent of subsequent Heading 3 nodes. Branches are initially
+expanded and can be collapsed. TOC entries retain
 their displayed text, including page numbers when present. Multiple tables of
 contents are read in document order.
 
