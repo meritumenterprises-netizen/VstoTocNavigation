@@ -23,6 +23,10 @@ Each document window has its own pane and navigation state. Opening or creating
 a different document initializes fresh TOC and Headings structures; entries from
 the previous document are not carried over. The add-in keeps panes visible, so
 closing a pane does not permanently hide it while the add-in is running.
+Activation shows that window's pane immediately; a one-second visibility check
+retries windows that are still opening or temporarily busy. A busy document does
+not prevent other documents' panes from opening. Panes disposed by Word are
+recreated for windows that remain open, without restarting scans in healthy panes.
 
 ## Navigation Modes
 

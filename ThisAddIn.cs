@@ -58,40 +58,58 @@ namespace VstoTocNavigation
         private WindowPane EnsurePane(Word.Document document, Word.Window window, bool initialize)
         {
             int handle = window.Hwnd;
+            bool visible = false;
             WindowPane entry;
             if (windowPanes.TryGetValue(handle, out entry) && !ReferenceEquals(entry.Document, document))
             {
                 RemovePane(handle);
                 entry = null;
             }
+            if (entry != null)
+            {
+                bool disposed = entry.Control.IsDisposed;
+                try { if (!disposed) visible = entry.Pane.Visible; }
+                catch (ObjectDisposedException) { disposed = true; }
+                if (disposed)
+                {
+                    RemovePane(handle);
+                    entry = null;
+                }
+            }
             if (entry == null)
             {
                 NavigationPaneControl control = new NavigationPaneControl(Application, window);
-                CustomTaskPane pane;
+                CustomTaskPane pane = null;
                 try
                 {
                     pane = CustomTaskPanes.Add(control, "TOC / Headings", window);
+                    pane.DockPosition = paneDockPosition;
+                    pane.Width = paneWidth;
+                    pane.DockPositionChanged += (sender, args) =>
+                    {
+                        paneDockPosition = pane.DockPosition;
+                        paneWidth = pane.Width;
+                    };
                 }
                 catch
                 {
+                    if (pane != null)
+                    {
+                        try { CustomTaskPanes.Remove(pane); }
+                        catch (COMException) { }
+                        catch (ObjectDisposedException) { }
+                    }
                     control.Dispose();
                     throw;
                 }
-                pane.DockPosition = paneDockPosition;
-                pane.Width = paneWidth;
                 entry = new WindowPane { Document = document, Control = control, Pane = pane };
                 windowPanes.Add(handle, entry);
-                pane.DockPositionChanged += (sender, args) =>
-                {
-                    paneDockPosition = pane.DockPosition;
-                    paneWidth = pane.Width;
-                };
                 initialize = true;
             }
 
             if (initialize)
                 entry.Control.InitializeDocument(document);
-            if (!entry.Pane.Visible)
+            if (!visible)
                 entry.Pane.Visible = true;
             return entry;
         }
@@ -105,22 +123,44 @@ namespace VstoTocNavigation
             {
                 HashSet<int> openHandles = new HashSet<int>();
                 List<Word.Window> windows = new List<Word.Window>();
-                foreach (Word.Window window in Application.Windows)
+                bool completeWindowList = true;
+                try
                 {
-                    windows.Add(window);
-                    openHandles.Add(window.Hwnd);
+                    foreach (Word.Window window in Application.Windows)
+                        windows.Add(window);
                 }
+                catch (COMException) { completeWindowList = false; }
 
+                HashSet<Word.Document> initialized = new HashSet<Word.Document>();
+                HashSet<Word.Document> failed = new HashSet<Word.Document>();
                 foreach (Word.Window window in windows)
                 {
-                    Word.Document document = window.Document;
-                    // Read-only documents use the same window and pane path.
-                    EnsurePane(document, window, documentsToInitialize.Contains(document));
+                    Word.Document document = null;
+                    try
+                    {
+                        openHandles.Add(window.Hwnd);
+                        document = window.Document;
+                        // Read-only documents use the same window and pane path.
+                        EnsurePane(document, window, documentsToInitialize.Contains(document));
+                        initialized.Add(document);
+                    }
+                    catch (COMException)
+                    {
+                        if (document != null)
+                            failed.Add(document);
+                        else
+                            completeWindowList = false;
+                        // One busy/opening window must not prevent panes in other windows.
+                    }
                 }
-                foreach (int handle in new List<int>(windowPanes.Keys))
-                    if (!openHandles.Contains(handle))
-                        RemovePane(handle);
-                documentsToInitialize.Clear();
+                if (completeWindowList)
+                {
+                    foreach (int handle in new List<int>(windowPanes.Keys))
+                        if (!openHandles.Contains(handle))
+                            RemovePane(handle);
+                    initialized.ExceptWith(failed);
+                    documentsToInitialize.ExceptWith(initialized);
+                }
             }
             catch (COMException)
             {
@@ -159,14 +199,32 @@ namespace VstoTocNavigation
 
         private void Application_WindowActivate(Word.Document document, Word.Window window)
         {
-            SynchronizeWindowPanes();
+            if (synchronizingPanes)
+                return;
+            synchronizingPanes = true;
+            try
+            {
+                // Use the event's window even before Application.Windows has caught up.
+                EnsurePane(document, window, documentsToInitialize.Contains(document));
+            }
+            catch (COMException)
+            {
+                // The visibility timer retries when Word finishes opening the window.
+            }
+            finally
+            {
+                synchronizingPanes = false;
+            }
         }
 
         private void Application_DocumentBeforeClose(Word.Document document, ref bool cancel)
         {
             if (!cancel)
+            {
+                documentsToInitialize.Remove(document);
                 foreach (WindowPane entry in windowPanes.Values)
                     entry.Control.RemoveDocumentCache(document);
+            }
         }
 
         private void Application_DocumentOpened(Word.Document document)
