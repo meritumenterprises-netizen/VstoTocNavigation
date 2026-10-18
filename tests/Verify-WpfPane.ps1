@@ -13,10 +13,12 @@ $parserArguments = New-Object object[] 2
 $parserArguments[0] = (Get-Content (Join-Path $PSScriptRoot 'TocSnapshot.xml') -Raw).PSObject.BaseObject
 $parserArguments[1] = [Threading.CancellationToken]::None
 $parsed = $parserMethod.Invoke($null, $parserArguments)
-if ($parsed.ParagraphCount -ne 6 -or $parsed.Entries.Count -ne 3 -or
+if ($parsed.ParagraphCount -ne 9 -or $parsed.Entries.Count -ne 5 -or
     $parsed.Entries[0].Text -ne "Repeated title`t4" -or $parsed.Entries[0].Level -ne 1 -or $parsed.Entries[0].ParagraphIndex -ne 2 -or
     $parsed.Entries[1].Text -ne "A & B`t5" -or $parsed.Entries[1].Level -ne 2 -or
-    $parsed.Entries[2].Text -ne "Repeated title`t9" -or $parsed.Entries[2].ParagraphIndex -ne 6) {
+    $parsed.Entries[2].Text -ne "Repeated title`t9" -or $parsed.Entries[2].ParagraphIndex -ne 6 -or
+    $parsed.Entries[3].Text -ne "Fourth level`t10" -or $parsed.Entries[3].Level -ne 4 -or $parsed.Entries[3].ParagraphIndex -ne 7 -or
+    $parsed.Entries[4].Text -ne "Fourth level alias`t11" -or $parsed.Entries[4].Level -ne 4 -or $parsed.Entries[4].ParagraphIndex -ne 8) {
     throw 'Bulk TOC parsing failed localized styles, hyperlinks, field results, deleted text, duplicate titles or paragraph indexing.'
 }
 $viewType = $assembly.GetType('VstoTocNavigation.NavigationPaneView', $true)
@@ -314,6 +316,15 @@ try {
     Assert ([object]::ReferenceEquals([Windows.LogicalTreeHelper]::GetParent($nodes[7]), $nodes[6]) -and
             [object]::ReferenceEquals([Windows.LogicalTreeHelper]::GetParent($nodes[8]), $nodes[6])) 'A new Heading 1 must reset the previous Heading 2 parent.'
     Assert ($nodes[2].Tag.Level -eq 3 -and $nodes[7].Tag.Level -eq 3) 'Grouping must preserve the original heading style levels.'
+    $fourLevelGaps = [Activator]::CreateInstance($snapshotType)
+    foreach ($level in @(1, 2, 3, 4, 4, 1, 4, 2, 4)) {
+        $fourLevelGaps.Add([Activator]::CreateInstance($entryType, [object[]]@(('Fourth-level hierarchy {0}' -f $level), $level, $null)))
+    }
+    Invoke-Render $fourLevelGaps
+    Assert ([object]::ReferenceEquals([Windows.LogicalTreeHelper]::GetParent($nodes[3]), $nodes[2]) -and
+            [object]::ReferenceEquals([Windows.LogicalTreeHelper]::GetParent($nodes[4]), $nodes[2])) 'Consecutive Heading 4 nodes must be siblings under Heading 3.'
+    Assert ([object]::ReferenceEquals([Windows.LogicalTreeHelper]::GetParent($nodes[6]), $nodes[5]) -and
+            [object]::ReferenceEquals([Windows.LogicalTreeHelper]::GetParent($nodes[8]), $nodes[7])) 'Heading 4 must use Heading 1 or Heading 2 when deeper parents are missing.'
     $switch.IsChecked = $false
     Pump-Layout
     $timer.Stop()
@@ -491,7 +502,7 @@ try {
         $rebuild = $viewType.GetField('RebuildButton', $flags).GetValue($cacheView)
         $cacheView.RefreshTree()
         Wait-Refresh $cacheView
-        Assert ($cacheNodes.Count -eq 3) 'First TOC scan must populate the tree.'
+        Assert ($cacheNodes.Count -eq 4 -and $cacheNodes[3].Tag.Level -eq 4) 'First TOC scan must populate all four levels.'
         Assert ([NativeHeadingSearchProbe]::TocParagraphLookupCount -eq 0) 'Bulk TOC scanning must not fetch individual Word paragraphs.'
         Assert ([NativeHeadingSearchProbe]::ReadEntryStart($cacheNodes[1].Tag) -eq 40 -and [NativeHeadingSearchProbe]::TocParagraphLookupCount -eq 1) 'TOC navigation must resolve the clicked paragraph lazily.'
         $firstTocNode = $cacheNodes[1]
@@ -499,7 +510,7 @@ try {
         $tocReads = [NativeHeadingSearchProbe]::TocReadCount
         $cacheSwitch.IsChecked = $true
         Wait-Refresh $cacheView
-        Assert ($cacheNodes.Count -eq 6) 'First Headings scan must populate its own cache.'
+        Assert ($cacheNodes.Count -eq 7 -and $cacheNodes[6].Tag.Level -eq 4) 'First Headings scan must populate its own cache including Heading 4.'
         Assert ([object]::ReferenceEquals([Windows.LogicalTreeHelper]::GetParent($cacheNodes[1]), $cacheNodes[0])) 'Native Heading 3 matches without Heading 2 must be grouped under Heading 1.'
         $firstHeadingNode = $cacheNodes[0]
         $headingReads = [NativeHeadingSearchProbe]::ExecuteCount

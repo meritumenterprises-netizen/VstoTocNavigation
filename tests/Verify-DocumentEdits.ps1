@@ -45,7 +45,7 @@ try {
     $switch.IsChecked = $true
     Wait-Idle
     $tocCache = @($tocCaches.Values)[0]
-    Assert ($nodes.Count -eq 1) ('Initial heading discovery must include only Heading 1-3. Count: {0}; Find calls: {1}' -f $nodes.Count, $probe.HeadingFindCalls)
+    Assert ($nodes.Count -eq 1) ('Initial heading discovery must include only Heading 1-4. Count: {0}; Find calls: {1}' -f $nodes.Count, $probe.HeadingFindCalls)
     $firstNode = $nodes[0]
     $firstNode.IsSelected = $true
     $headingCache = @($headingCaches.Values)[0]
@@ -90,13 +90,22 @@ try {
     Monitor
     Assert ($probe.HeadingFindCalls -gt $finds -and $nodes.Count -eq 2) 'Removing a heading style must remove its node.'
     $finds = $probe.HeadingFindCalls
-    $probe.Paragraphs[2].Level = 4
+    $probe.Paragraphs[2].Level = 5
     $probe.SelectionIndexes = @(2)
     Monitor
     $probe.Paragraphs[2].Level = 2
     $probe.Paragraphs[2].CustomStyle = $true
     Monitor
-    Assert ($probe.HeadingFindCalls -eq $finds -and $nodes.Count -eq 2) 'Heading 4 and custom styles must not invalidate the Heading 1-3 cache.'
+    Assert ($probe.HeadingFindCalls -eq $finds -and $nodes.Count -eq 2) 'Heading 5 and custom styles must not invalidate the Heading 1-4 cache.'
+    $probe.Paragraphs[2].CustomStyle = $false
+    $probe.Paragraphs[2].Level = 4
+    Monitor
+    Assert ($probe.HeadingFindCalls -gt $finds -and $nodes.Count -eq 3 -and $nodes[1].Tag.Level -eq 4) 'Applying Heading 4 must refresh the structure and include its node.'
+    $finds = $probe.HeadingFindCalls
+    $fourthLevelNode = $nodes[1]
+    $probe.Paragraphs[2].Text = 'Edited fourth-level heading'
+    Monitor
+    Assert ($probe.HeadingFindCalls -eq $finds -and [object]::ReferenceEquals($nodes[1], $fourthLevelNode) -and $nodes[1].Tag.Text -eq 'Edited fourth-level heading') 'Heading 4 text edits must update in place without rescanning.'
 
     $headingNode = $nodes[0]
     $probe.TocRows[1] = "Second heading`t9"

@@ -72,7 +72,8 @@ public static class NativeHeadingSearchProbe
         new Heading { Start = 2000, End = 2020, Level = 1, Text = "Repeated title\r" },
         new Heading { Start = 3000, End = 3020, Level = 2, Text = "Second level\r" },
         new Heading { Start = 5000, End = 5020, Level = 1, Text = "Adjacent first\r" },
-        new Heading { Start = 5020, End = 5040, Level = 1, Text = "Adjacent second\r" }
+        new Heading { Start = 5020, End = 5040, Level = 1, Text = "Adjacent second\r" },
+        new Heading { Start = 7000, End = 7020, Level = 4, Text = "Fourth level\r" }
     };
     public static int ExecuteCount { get; private set; }
     public static int SelectCount { get; private set; }
@@ -212,7 +213,7 @@ public static class NativeHeadingSearchProbe
     public static Word.Document CreateNavigationDocument()
     {
         List<Word.Paragraph> paragraphs = new List<Word.Paragraph>();
-        for (int index = 0; index < 3; index++)
+        for (int index = 0; index < 4; index++)
         {
             int level = index + 1;
             Word.Style style = Proxy<Word.Style>(call =>
@@ -270,14 +271,14 @@ public static class NativeHeadingSearchProbe
         Word.Range tocRange = Proxy<Word.Range>(call =>
         {
             if (call.MethodName == "get_Start") return 20;
-            if (call.MethodName == "get_End") return 70;
+            if (call.MethodName == "get_End") return 90;
             if (call.MethodName == "get_Paragraphs") return tocParagraphs;
             if (call.MethodName == "get_Text") return "TOC entry 1\t1\rTOC entry 2\t2\rTOC entry 3\t3\r";
             if (call.MethodName == "get_WordOpenXML")
             {
                 TocReadCount++;
                 string xml = "<w:document xmlns:w='http://schemas.openxmlformats.org/wordprocessingml/2006/main'><w:body>";
-                for (int level = 1; level <= 3; level++)
+                for (int level = 1; level <= 4; level++)
                     xml += "<w:p><w:pPr><w:pStyle w:val='TOC" + level + "'/></w:pPr><w:r><w:t>TOC entry " +
                         level + "</w:t><w:tab/><w:t>" + level + "</w:t></w:r></w:p>";
                 return xml + "</w:body></w:document>";
@@ -374,6 +375,6 @@ public static class NativeHeadingSearchProbe
             Word.Range range = (Word.Range)type.GetProperty("Range").GetValue(entry, null);
             if (range.Start != headings[index].Start) throw new Exception("Navigation range points to the wrong duplicate heading.");
         }
-        if (ExecuteCount != headings.Length + 3) throw new Exception("Native Find should execute once per heading plus once per style for completion.");
+        if (ExecuteCount != headings.Length + 4) throw new Exception("Native Find should execute once per heading plus once per style for completion.");
     }
 }

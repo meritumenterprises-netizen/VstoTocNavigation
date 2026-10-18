@@ -32,13 +32,15 @@ recreated for windows that remain open, without restarting scans in healthy pane
 
 | Mode | Included styles | Clicking a node navigates to |
 | --- | --- | --- |
-| TOC | Word's built-in TOC 1, TOC 2, and TOC 3 styles inside actual table-of-contents objects | That entry inside the document's table of contents |
-| Headings | Word's built-in Heading 1, Heading 2, and Heading 3 styles in the main document body | The heading itself in the document |
+| TOC | Word's built-in TOC 1, TOC 2, TOC 3, and TOC 4 styles inside actual table-of-contents objects | That entry inside the document's table of contents |
+| Headings | Word's built-in Heading 1, Heading 2, Heading 3, and Heading 4 styles in the main document body | The heading itself in the document |
 
 Nodes appear in document order, with lower levels nested beneath their parent
 level. In Headings mode, when Heading 2 is absent beneath a Heading 1, following
 Heading 3 nodes are grouped directly under that Heading 1. A Heading 2, when
-present, remains the parent of subsequent Heading 3 nodes. Branches are initially
+present, remains the parent of subsequent Heading 3 nodes. Heading 4 normally
+nests under Heading 3; missing intermediate heading levels fall back to the
+nearest preceding lower-level heading. Branches are initially
 expanded and can be collapsed. TOC entries retain
 their displayed text, including page numbers when present. Multiple tables of
 contents are read in document order.
@@ -57,7 +59,7 @@ without resetting an already focused editor or its caret/selection.
 You can also press **Enter** on a selected tree node. TOC navigation stays within
 the TOC rather than following its hyperlink to the corresponding heading.
 
-In Headings mode, clicking a Heading 1, Heading 2, or Heading 3 in Word selects
+In Headings mode, clicking a Heading 1, Heading 2, Heading 3, or Heading 4 in Word selects
 and highlights its matching tree node. Collapsed ancestors expand and offscreen
 nodes are brought into view. Matching uses document positions, not titles, so
 duplicate heading texts remain distinct. This does not move Word's selection,
@@ -108,7 +110,7 @@ approximately every 750 milliseconds:
 
 - **Headings:** edits to existing heading text update the corresponding nodes
   and their search highlights in place, without a full scan. Applying Heading 1,
-  Heading 2, or Heading 3 to current/recently selected paragraphs, changing a
+  Heading 2, Heading 3, or Heading 4 to current/recently selected paragraphs, changing a
   cached heading's level, or removing a cached heading triggers a structure
   refresh. Normal-content edits, including inserted/deleted normal paragraphs,
   do not rebuild or invalidate either tree cache.
@@ -127,7 +129,7 @@ best-effort when entries are removed, renamed, or duplicated.
 
 ## Scanning And Rendering
 
-Heading discovery uses Word's native style-search API in three passes instead
+Heading discovery uses Word's native style-search API in four passes instead
 of inspecting every document paragraph. TOC discovery reads each TOC object's
 range as a bulk Word Open XML snapshot and parses it outside Word's UI thread.
 Word ranges for TOC nodes are resolved when navigation is requested.
@@ -138,7 +140,7 @@ work. Individual Word COM calls still run on Word's UI thread and can take time
 for large or busy documents.
 
 Progress appears inside the pane, not in a separate modal dialog. The percentage
-describes structure retrieval: document-position progress across the three
+describes structure retrieval: document-position progress across the four
 heading searches, or completed TOC snapshots. Tree construction can continue
 after this reaches 100%; the progress area disappears when the refresh finishes.
 
@@ -150,7 +152,7 @@ particularly across monitors with different scaling settings.
 ## Scope And Limitations
 
 - Requires Windows desktop Word; this is not a Word web add-in.
-- Includes levels 1-3 only. Custom styles and higher heading or TOC levels are
+- Includes levels 1-4 only. Custom styles and higher heading or TOC levels are
   not included.
 - Headings outside the main document body are not searched.
 - Ordinary read-only documents are supported. Protected View is a separate

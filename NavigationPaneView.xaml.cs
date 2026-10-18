@@ -420,7 +420,7 @@ namespace VstoTocNavigation
         {
             Stopwatch batch = Stopwatch.StartNew();
             int processed = 0;
-            TreeViewItem[] levelNodes = new TreeViewItem[3];
+            TreeViewItem[] levelNodes = new TreeViewItem[4];
             foreach (NavigationEntry entry in entries)
             {
                 token.ThrowIfCancellationRequested();
@@ -447,8 +447,9 @@ namespace VstoTocNavigation
                 };
 
                 TreeViewItem parent = entry.Level == 1 ? null : levelNodes[entry.Level - 2];
-                if (parent == null && headings && entry.Level == 3)
-                    parent = levelNodes[0];
+                if (parent == null && headings)
+                    for (int level = entry.Level - 3; level >= 0 && parent == null; level--)
+                        parent = levelNodes[level];
                 if (parent == null)
                     addRoot(node);
                 else
@@ -627,7 +628,8 @@ namespace VstoTocNavigation
                 {
                     document.Styles[Word.WdBuiltinStyle.wdStyleHeading1].NameLocal,
                     document.Styles[Word.WdBuiltinStyle.wdStyleHeading2].NameLocal,
-                    document.Styles[Word.WdBuiltinStyle.wdStyleHeading3].NameLocal
+                    document.Styles[Word.WdBuiltinStyle.wdStyleHeading3].NameLocal,
+                    document.Styles[Word.WdBuiltinStyle.wdStyleHeading4].NameLocal
                 };
         }
 
@@ -1227,7 +1229,8 @@ namespace VstoTocNavigation
             {
                 Word.WdBuiltinStyle.wdStyleHeading1,
                 Word.WdBuiltinStyle.wdStyleHeading2,
-                Word.WdBuiltinStyle.wdStyleHeading3
+                Word.WdBuiltinStyle.wdStyleHeading3,
+                Word.WdBuiltinStyle.wdStyleHeading4
             };
             SortedDictionary<int, NavigationEntry> entries = new SortedDictionary<int, NavigationEntry>();
             SetScanProgress("Scanning headings", 0);

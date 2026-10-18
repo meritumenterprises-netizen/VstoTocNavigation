@@ -5,6 +5,7 @@
       <w:styles>
         <w:style w:styleId="LocalizedFirst"><w:name w:val="toc 1" /></w:style>
         <w:style w:styleId="LocalizedThird"><w:name w:val="toc 3" /></w:style>
+        <w:style w:styleId="LocalizedFourth"><w:name w:val="toc 4" /></w:style>
       </w:styles>
     </pkg:xmlData>
   </pkg:part>
@@ -25,6 +26,9 @@
           <w:p><w:r><w:t>Unstyled paragraph</w:t></w:r></w:p>
           <w:p><w:pPr><w:pStyle w:val="LocalizedThird" /></w:pPr></w:p>
           <w:p><w:pPr><w:pStyle w:val="LocalizedFirst" /></w:pPr><w:r><w:t>Repeated title</w:t><w:tab /><w:t>9</w:t></w:r></w:p>
+          <w:p><w:pPr><w:pStyle w:val="LocalizedFourth" /></w:pPr><w:r><w:t>Fourth level</w:t><w:tab /><w:t>10</w:t></w:r></w:p>
+          <w:p><w:pPr><w:pStyle w:val="TOC_4" /></w:pPr><w:r><w:t>Fourth level alias</w:t><w:tab /><w:t>11</w:t></w:r></w:p>
+          <w:p><w:pPr><w:pStyle w:val="TOC5" /></w:pPr><w:r><w:t>Excluded fifth level</w:t></w:r></w:p>
         </w:body>
       </w:document>
     </pkg:xmlData>

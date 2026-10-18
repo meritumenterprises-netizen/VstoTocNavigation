@@ -14,7 +14,7 @@ $probe = [EditingChangeProbe]::new()
 for ($number = 0; $number -lt 90; $number++) {
     $paragraph = [EditingChangeProbe+ParagraphState]::new()
     $paragraph.Start = 400 + 80 * $number
-    $paragraph.Level = ($number % 3) + 1
+    $paragraph.Level = ($number % 4) + 1
     $paragraph.Text = 'Repeated heading'
     $probe.Paragraphs.Add($paragraph)
 }
@@ -69,7 +69,7 @@ try {
     Pump
     $finds = $probe.HeadingFindCalls
     $tocReads = $probe.TocXmlReads
-    foreach ($number in @(81, 82, 83)) {
+    foreach ($number in @(80, 81, 82, 83)) {
         $nodeIndex = $number + 1
         $paragraphIndex = $number + 4
         $target = $nodes[$nodeIndex]
@@ -77,7 +77,7 @@ try {
             $parent.IsExpanded = $false
         }
         Click-DocumentHeading $paragraphIndex
-        Assert ($target.IsSelected -and @($nodes | Where-Object IsSelected).Count -eq 1) 'Clicking a Heading 1/2/3 must highlight exactly the matching node, including duplicate titles.'
+        Assert ($target.IsSelected -and @($nodes | Where-Object IsSelected).Count -eq 1) 'Clicking a Heading 1/2/3/4 must highlight exactly the matching node, including duplicate titles.'
         $viewer = Find-Visual (Field 'ResultsTree') ([Windows.Controls.ScrollViewer])
         $viewport = Find-Visual $viewer ([Windows.Controls.ScrollContentPresenter])
         $header = $target.Header
@@ -87,9 +87,9 @@ try {
     $selected = $nodes[84]
     Click-DocumentHeading 0
     Assert ($selected.IsSelected) 'Clicking ordinary text must not select an unrelated heading.'
-    $probe.Paragraphs[0].Level = 4
+    $probe.Paragraphs[0].Level = 5
     Click-DocumentHeading 0
-    Assert ($selected.IsSelected) 'Heading 4 must not change the Heading 1-3 selection.'
+    Assert ($selected.IsSelected) 'Heading 5 must not change the Heading 1-4 selection.'
     Assert ($search.Text -eq 'Repeated' -and $probe.HeadingFindCalls -eq $finds -and $probe.TocXmlReads -eq $tocReads) 'Document clicks must preserve Search and never rescan either cache.'
     $probe.SelectionIndexes = @(4)
     $null = $type.GetMethod('SynchronizeDocumentSelection').Invoke($view, [object[]]@($probe.SelectionRange.PSObject.BaseObject))
@@ -104,7 +104,7 @@ try {
     $probe.TocRows.Clear()
     for ($number = 0; $number -lt 90; $number++) {
         $probe.TocRows.Add("Repeated TOC title`t$number")
-        $probe.TocLevels.Add(($number % 3) + 1)
+        $probe.TocLevels.Add(($number % 4) + 1)
     }
     $null = $type.GetMethod('MonitorDocumentChanges', $flags).Invoke($view, $null)
     Wait-Idle
@@ -112,14 +112,14 @@ try {
     $tocReads = $probe.TocXmlReads
     $finds = $probe.HeadingFindCalls
     $lookups = $probe.TocParagraphLookups
-    foreach ($index in @(81, 82, 83)) {
+    foreach ($index in @(80, 81, 82, 83)) {
         $target = $nodes[$index]
         for ($parent = [Windows.LogicalTreeHelper]::GetParent($target); $parent -is [Windows.Controls.TreeViewItem]; $parent = [Windows.LogicalTreeHelper]::GetParent($parent)) {
             $parent.IsExpanded = $false
         }
         $null = $type.GetMethod('SynchronizeDocumentSelection').Invoke($view, [object[]]@($probe.TocSelectionRange($index).PSObject.BaseObject))
         Pump
-        Assert ($target.IsSelected -and @($nodes | Where-Object IsSelected).Count -eq 1) 'TOC 1/2/3 document clicks must highlight only the corresponding cached entry, not another duplicate title.'
+        Assert ($target.IsSelected -and @($nodes | Where-Object IsSelected).Count -eq 1) 'TOC 1/2/3/4 document clicks must highlight only the corresponding cached entry, not another duplicate title.'
         $viewer = Find-Visual (Field 'ResultsTree') ([Windows.Controls.ScrollViewer])
         $viewport = Find-Visual $viewer ([Windows.Controls.ScrollContentPresenter])
         $y = $target.Header.TranslatePoint([Windows.Point]::new(0, 0), $viewport).Y
@@ -133,7 +133,7 @@ try {
     Pump
     Assert ($nodes[80].IsSelected) 'Rapid TOC clicks must synchronize the latest entry.'
     Assert ($probe.TocXmlReads -eq $tocReads -and $probe.HeadingFindCalls -eq $finds -and $search.Text -eq 'Repeated') 'TOC synchronization must not rebuild caches, rescan styles or change Search.'
-    Assert ($probe.TocParagraphLookups - $lookups -le 32) 'TOC synchronization must resolve only logarithmically many entries, not inspect the entire TOC.'
+    Assert ($probe.TocParagraphLookups - $lookups -le 40) 'TOC synchronization must resolve only logarithmically many entries, not inspect the entire TOC.'
     Write-Output 'PASS: heading/TOC document-to-tree highlighting, duplicate-title identity, collapsed/offscreen realization, latest-click wins, body/mode guards, lazy TOC lookup, no rescans. Word calls are mocked.'
 }
 finally { $view.StopWatchingDocument(); $source.Dispose() }

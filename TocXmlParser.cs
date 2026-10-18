@@ -81,7 +81,7 @@ namespace VstoTocNavigation
         {
             string normalized = (name ?? string.Empty).Replace(" ", string.Empty)
                 .Replace("_", string.Empty).Replace("-", string.Empty).ToUpperInvariant();
-            for (int level = 1; level <= 3; level++)
+            for (int level = 1; level <= 4; level++)
                 if (normalized == "TOC" + level)
                     return level;
             return 0;

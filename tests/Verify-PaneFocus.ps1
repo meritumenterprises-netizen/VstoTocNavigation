@@ -140,17 +140,19 @@ try {
         $before = [NativeHeadingSearchProbe]::ScrollCount
         $selectedBefore = [NativeHeadingSearchProbe]::SelectCount
         $source = [Windows.PresentationSource]::FromVisual($search)
-        $header = $nodes[0].Header
+        $navigationNode = $nodes[$nodes.Count - 1]
+        Assert ($navigationNode.Tag.Level -eq 4) 'Navigation tests must include level 4 in both modes.'
+        $header = $navigationNode.Header
         Click-Element $header
         Assert ([NativeHeadingSearchProbe]::ScrollCount -eq $before + 1) 'Mouse release must scroll to the document range.'
-        Assert ([NativeHeadingSearchProbe]::LastScrolledStart -eq [NativeHeadingSearchProbe]::ReadEntryStart($nodes[0].Tag)) 'Scroll-only navigation must still target the clicked heading or TOC entry.'
-        $entryEnd = [NativeHeadingSearchProbe]::ReadEntryEnd($nodes[0].Tag)
+        Assert ([NativeHeadingSearchProbe]::LastScrolledStart -eq [NativeHeadingSearchProbe]::ReadEntryStart($navigationNode.Tag)) 'Scroll-only navigation must still target the clicked heading or TOC entry.'
+        $entryEnd = [NativeHeadingSearchProbe]::ReadEntryEnd($navigationNode.Tag)
         if ($headings) {
             Assert ([NativeHeadingSearchProbe]::LastScrolledEnd -eq 100000) 'Headings navigation must extend the separate scroll range to the document end to request top alignment.'
         } else {
             Assert ([NativeHeadingSearchProbe]::LastScrolledEnd -eq $entryEnd) 'TOC navigation must keep scrolling only its original entry range.'
         }
-        Assert ([NativeHeadingSearchProbe]::LastSelectedEnd -eq $entryEnd -and [NativeHeadingSearchProbe]::ReadEntryEnd($nodes[0].Tag) -eq $entryEnd) 'Top alignment must not expand the selected heading or modify its cached navigation range.'
+        Assert ([NativeHeadingSearchProbe]::LastSelectedEnd -eq $entryEnd -and [NativeHeadingSearchProbe]::ReadEntryEnd($navigationNode.Tag) -eq $entryEnd) 'Top alignment must not expand the selected heading or modify its cached navigation range.'
         Assert ([NativeHeadingSearchProbe]::SelectCount -eq $selectedBefore + 1) 'Tree navigation must highlight its Word range.'
         Assert ($selectionProbe.FocusReachedWord) 'Test must reproduce Word taking focus when its range is selected.'
         Assert ([PaneFocusNative]::GetFocus() -eq $source.Handle) 'Navigation must restore the pane after Word takes native focus, without clearing Word selection.'
@@ -215,7 +217,7 @@ try {
         Assert ([NativeHeadingSearchProbe]::ScrollCount -eq $before + 1 -and [NativeHeadingSearchProbe]::SelectCount -eq $selectedBefore + 1) 'Search Enter must not navigate or change Word selection.'
         $key = [Windows.Input.KeyEventArgs]::new([Windows.Input.Keyboard]::PrimaryDevice, [Windows.PresentationSource]::FromVisual($header), [Environment]::TickCount, [Windows.Input.Key]::Enter)
         $key.RoutedEvent = [Windows.UIElement]::KeyDownEvent
-        $nodes[0].RaiseEvent($key)
+        $navigationNode.RaiseEvent($key)
         Assert ([NativeHeadingSearchProbe]::ScrollCount -eq $before + 2 -and [NativeHeadingSearchProbe]::SelectCount -eq $selectedBefore + 2) 'Enter must scroll to and highlight the selected node in Word.'
         Assert ([NativeHeadingSearchProbe]::LastScrolledEnd -eq $(if ($headings) { 100000 } else { $entryEnd })) 'Keyboard navigation must use the same mode-specific scroll alignment as clicking.'
     }
