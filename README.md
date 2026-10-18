@@ -186,13 +186,17 @@ be configured on the build machine.
 
 Visual Studio's VSTO build registers the add-in with Word even without publishing
 or running an installer. Stopping debugging does not remove that registration.
-Debug builds therefore initialize the pane only when a debugger is attached at
-startup (F5). In standalone Word, a registered Debug assembly can still be loaded
-by VSTO, but it skips pane creation, document events, and timers. Start Without
-Debugging (Ctrl+F5) also skips initialization. Attaching a debugger later does not
-activate an already skipped add-in; launch a fresh debugging session instead.
-Publish/install the Release configuration for normal standalone use. Use Visual
-Studio's Clean command to remove development registration entirely.
+Debug builds therefore initialize the pane when a debugger is attached at
+startup (F5), or when running as an installed ClickOnce add-in. Published and
+installed Debug builds work in standalone Word just like Release builds; the
+runtime's `ApplicationDeployment.IsNetworkDeployed` identifies the ClickOnce
+installation even when installed from a local folder rather than a website.
+A Debug assembly loaded only through leftover development registration skips
+pane creation, document events, and timers without a debugger. Start Without
+Debugging (Ctrl+F5) also skips initialization for that uninstalled development
+copy. Attaching a debugger later does not activate an already skipped add-in;
+launch a fresh debugging session instead. Use Visual Studio's Clean command to
+remove development registration entirely.
 
 After building the Debug configuration, run the checks from the project root:
 

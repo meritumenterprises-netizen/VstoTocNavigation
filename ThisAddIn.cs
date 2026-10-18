@@ -26,13 +26,14 @@ namespace VstoTocNavigation
 
         private void ThisAddIn_Startup(object sender, EventArgs e)
         {
-            if (!ShouldStartAddIn(System.Diagnostics.Debugger.IsAttached))
+            bool clickOnceInstalled = System.Deployment.Application.ApplicationDeployment.IsNetworkDeployed;
+            if (!ShouldStartAddIn(System.Diagnostics.Debugger.IsAttached, clickOnceInstalled))
             {
-                PaneFocusDiagnostics.RecordLifecycle("addin_skipped_debug_build_without_debugger");
+                PaneFocusDiagnostics.RecordLifecycle("addin_skipped_uninstalled_debug_build_without_debugger");
                 return;
             }
             started = true;
-            PaneFocusDiagnostics.RecordLifecycle("addin_startup");
+            PaneFocusDiagnostics.RecordLifecycle("addin_startup clickOnceInstalled=" + clickOnceInstalled);
             Application.DocumentChange += Application_DocumentChange;
             Application.WindowActivate += Application_WindowActivate;
             Application.DocumentBeforeClose += Application_DocumentBeforeClose;
@@ -46,11 +47,11 @@ namespace VstoTocNavigation
             PaneFocusDiagnostics.RecordLifecycle("addin_startup_complete");
         }
 
-        private static bool ShouldStartAddIn(bool debuggerAttached)
+        private static bool ShouldStartAddIn(bool debuggerAttached, bool clickOnceInstalled)
         {
 #if DEBUG
             // VSTO build registration survives Stop Debugging and subsequent standalone Word launches.
-            return debuggerAttached;
+            return debuggerAttached || clickOnceInstalled;
 #else
             return true;
 #endif

@@ -47,9 +47,11 @@ public static class WindowPaneLifecycleProbe
         Type type = assembly.GetType("VstoTocNavigation.ThisAddIn", true);
         BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
         MethodInfo startupPolicy = type.GetMethod("ShouldStartAddIn", BindingFlags.Static | BindingFlags.NonPublic);
-        if ((bool)startupPolicy.Invoke(null, new object[] { false }) ||
-            !(bool)startupPolicy.Invoke(null, new object[] { true }))
-            throw new Exception("Debug builds must initialize only when a debugger is attached.");
+        if ((bool)startupPolicy.Invoke(null, new object[] { false, false }) ||
+            !(bool)startupPolicy.Invoke(null, new object[] { true, false }) ||
+            !(bool)startupPolicy.Invoke(null, new object[] { false, true }) ||
+            !(bool)startupPolicy.Invoke(null, new object[] { true, true }))
+            throw new Exception("Debug builds must initialize when debugging or ClickOnce-installed, but not from leftover development registration.");
         object standalone = FormatterServices.GetUninitializedObject(type);
         type.GetMethod("ThisAddIn_Startup", flags).Invoke(standalone, new object[] { null, EventArgs.Empty });
         type.GetMethod("ThisAddIn_Shutdown", flags).Invoke(standalone, new object[] { null, EventArgs.Empty });
