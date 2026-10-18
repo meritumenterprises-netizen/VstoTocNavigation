@@ -14,6 +14,7 @@ namespace VstoTocNavigation
         private int paneWidth = 360;
         private System.Windows.Forms.Timer paneVisibilityTimer;
         private bool synchronizingPanes;
+        private bool started;
         private readonly HashSet<Word.Document> documentsToInitialize = new HashSet<Word.Document>();
 
         private sealed class WindowPane
@@ -25,6 +26,12 @@ namespace VstoTocNavigation
 
         private void ThisAddIn_Startup(object sender, EventArgs e)
         {
+            if (!ShouldStartAddIn(System.Diagnostics.Debugger.IsAttached))
+            {
+                PaneFocusDiagnostics.RecordLifecycle("addin_skipped_debug_build_without_debugger");
+                return;
+            }
+            started = true;
             PaneFocusDiagnostics.RecordLifecycle("addin_startup");
             Application.DocumentChange += Application_DocumentChange;
             Application.WindowActivate += Application_WindowActivate;
@@ -39,8 +46,21 @@ namespace VstoTocNavigation
             PaneFocusDiagnostics.RecordLifecycle("addin_startup_complete");
         }
 
+        private static bool ShouldStartAddIn(bool debuggerAttached)
+        {
+#if DEBUG
+            // VSTO build registration survives Stop Debugging and subsequent standalone Word launches.
+            return debuggerAttached;
+#else
+            return true;
+#endif
+        }
+
         private void ThisAddIn_Shutdown(object sender, EventArgs e)
         {
+            if (!started)
+                return;
+            started = false;
             Application.DocumentChange -= Application_DocumentChange;
             Application.WindowActivate -= Application_WindowActivate;
             Application.DocumentBeforeClose -= Application_DocumentBeforeClose;

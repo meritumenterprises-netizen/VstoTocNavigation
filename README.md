@@ -184,6 +184,16 @@ interop, and WPF. Build with Visual Studio/MSBuild and the Office/VSTO tooling.
 Manifest signing is enabled in the project, so a usable signing certificate must
 be configured on the build machine.
 
+Visual Studio's VSTO build registers the add-in with Word even without publishing
+or running an installer. Stopping debugging does not remove that registration.
+Debug builds therefore initialize the pane only when a debugger is attached at
+startup (F5). In standalone Word, a registered Debug assembly can still be loaded
+by VSTO, but it skips pane creation, document events, and timers. Start Without
+Debugging (Ctrl+F5) also skips initialization. Attaching a debugger later does not
+activate an already skipped add-in; launch a fresh debugging session instead.
+Publish/install the Release configuration for normal standalone use. Use Visual
+Studio's Clean command to remove development registration entirely.
+
 After building the Debug configuration, run the checks from the project root:
 
 ```powershell

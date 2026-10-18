@@ -46,6 +46,16 @@ public static class WindowPaneLifecycleProbe
     {
         Type type = assembly.GetType("VstoTocNavigation.ThisAddIn", true);
         BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        MethodInfo startupPolicy = type.GetMethod("ShouldStartAddIn", BindingFlags.Static | BindingFlags.NonPublic);
+        if ((bool)startupPolicy.Invoke(null, new object[] { false }) ||
+            !(bool)startupPolicy.Invoke(null, new object[] { true }))
+            throw new Exception("Debug builds must initialize only when a debugger is attached.");
+        object standalone = FormatterServices.GetUninitializedObject(type);
+        type.GetMethod("ThisAddIn_Startup", flags).Invoke(standalone, new object[] { null, EventArgs.Empty });
+        type.GetMethod("ThisAddIn_Shutdown", flags).Invoke(standalone, new object[] { null, EventArgs.Empty });
+        if ((bool)type.GetField("started", flags).GetValue(standalone) ||
+            type.GetField("paneVisibilityTimer", flags).GetValue(standalone) != null)
+            throw new Exception("Standalone startup of a Debug build must not initialize panes, timers or Word events.");
         object addin = FormatterServices.GetUninitializedObject(type);
         FieldInfo panesField = type.GetField("windowPanes", flags);
         panesField.SetValue(addin, Activator.CreateInstance(panesField.FieldType));
