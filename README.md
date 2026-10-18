@@ -101,6 +101,18 @@ searches. It does **not** generate or update Word's table-of-contents field and
 does not modify document content. Use Word's own TOC update command to regenerate
 the table first.
 
+Rebuild is disabled after startup. A detected addition, removal, level change,
+or text edit involving Heading 1-4 enables it and starts a five-minute countdown
+from the first detected change. The tree stays unchanged during that wait;
+further edits do not restart the countdown. The `mm:ss` display beside Rebuild updates once per second
+from that same deadline, starting at `05:00`. It shows `00:00` when idle or when
+the deadline has elapsed, and resets after a successful rebuild. You may rebuild Headings manually
+before the deadline. A successful Headings rebuild disables Rebuild and stops
+the countdown; a later heading edit enables it and starts a new countdown.
+If TOC is displayed when the deadline arrives, only the hidden Headings cache is
+rebuilt, without changing modes. Rebuilding TOC manually does not clear pending
+heading changes. Failed or canceled rebuilds keep the pending changes for retry.
+
 Caches are not saved to disk and do not survive closing the document or Word.
 
 ## Automatic Updates
@@ -108,21 +120,24 @@ Caches are not saved to disk and do not survive closing the document or Word.
 While the pane is loaded and visible, it checks the displayed mode for changes
 approximately every 750 milliseconds:
 
-- **Headings:** edits to existing heading text update the corresponding nodes
-  and their search highlights in place, without a full scan. Applying Heading 1,
+- **Headings:** changes mark the cached structure as pending rather than updating
+  its text or nodes immediately. Applying Heading 1,
   Heading 2, Heading 3, or Heading 4 to current/recently selected paragraphs, changing a
-  cached heading's level, or removing a cached heading triggers a structure
-  refresh. Normal-content edits, including inserted/deleted normal paragraphs,
+  cached heading's level, removing a cached heading, or editing its text enables
+  Rebuild and schedules the five-minute refresh described above.
+  Normal-content edits, including inserted/deleted normal paragraphs,
   do not rebuild or invalidate either tree cache.
-- **TOC:** changes to the number of TOCs or to their displayed text trigger a
-  refresh. After Word updates a TOC, the add-in attempts to retain the selected
+- **TOC:** inserting/removing a TOC or updating its displayed text in Word triggers
+  an automatic refresh, without waiting for the Headings countdown. After Word
+  updates a TOC, the add-in attempts to retain the selected
   entry by matching its level and title, even if its page number changed.
-  An already loaded TOC cache is also refreshed while Headings is displayed,
-  without switching modes or rescanning Headings.
+  The TOC cache is also created or refreshed while Headings is displayed,
+  without switching modes or rescanning Headings. Documents without a TOC do not
+  require a TOC-style scan.
 
-Only previously loaded structures are monitored; monitoring does not perform the
-initial scan for an unused mode. Heading-style changes invalidate an inactive
-Headings cache for retrieval on its next visit. Use **Rebuild** for changes made
+Only previously loaded Headings structures are monitored; monitoring does not
+perform the initial heading scan for an unused mode. Pending changes retain an inactive Headings
+cache until the manual or delayed rebuild replaces it. Use **Rebuild** for changes made
 outside tracked editing ranges by external automation, or TOC formatting-only
 changes that leave its displayed text unchanged. Selection preservation is
 best-effort when entries are removed, renamed, or duplicated.
@@ -134,7 +149,10 @@ of inspecting every document paragraph. TOC discovery reads each TOC object's
 range as a bulk Word Open XML snapshot and parses it outside Word's UI thread.
 Word ranges for TOC nodes are resolved when navigation is requested.
 
-Tree population is batched and virtualized. Work yields between batches so
+Tree population is batched and virtualized. Replacement trees and labels are
+prepared off-screen; the current tree stays unchanged until the complete result
+is published in one UI update. Initial builds stay empty until ready. Cancelled
+builds leave the previous tree intact. Work yields between preparation batches so
 Word and the pane can process input. Switching modes or documents cancels obsolete
 work. Individual Word COM calls still run on Word's UI thread and can take time
 for large or busy documents.

@@ -25,6 +25,7 @@ namespace VstoTocNavigation
 
         private void ThisAddIn_Startup(object sender, EventArgs e)
         {
+            PaneFocusDiagnostics.RecordLifecycle("addin_startup");
             Application.DocumentChange += Application_DocumentChange;
             Application.WindowActivate += Application_WindowActivate;
             Application.DocumentBeforeClose += Application_DocumentBeforeClose;
@@ -35,6 +36,7 @@ namespace VstoTocNavigation
             paneVisibilityTimer.Tick += (timerSender, args) => SynchronizeWindowPanes();
             paneVisibilityTimer.Start();
             SynchronizeWindowPanes();
+            PaneFocusDiagnostics.RecordLifecycle("addin_startup_complete");
         }
 
         private void ThisAddIn_Shutdown(object sender, EventArgs e)
@@ -78,7 +80,14 @@ namespace VstoTocNavigation
             }
             if (entry == null)
             {
-                NavigationPaneControl control = new NavigationPaneControl(Application, window);
+                PaneFocusDiagnostics.RecordLifecycle("pane_create_begin window=" + handle);
+                NavigationPaneControl control;
+                try { control = new NavigationPaneControl(Application, window); }
+                catch (Exception error)
+                {
+                    PaneFocusDiagnostics.RecordLifecycle("pane_control_failed window=" + handle, error);
+                    throw;
+                }
                 CustomTaskPane pane = null;
                 try
                 {
@@ -91,8 +100,9 @@ namespace VstoTocNavigation
                         paneWidth = pane.Width;
                     };
                 }
-                catch
+                catch (Exception error)
                 {
+                    PaneFocusDiagnostics.RecordLifecycle("pane_host_failed window=" + handle, error);
                     if (pane != null)
                     {
                         try { CustomTaskPanes.Remove(pane); }
@@ -111,6 +121,8 @@ namespace VstoTocNavigation
                 entry.Control.InitializeDocument(document);
             if (!visible)
                 entry.Pane.Visible = true;
+            if (initialize)
+                PaneFocusDiagnostics.RecordLifecycle("pane_visible window=" + handle);
             return entry;
         }
 

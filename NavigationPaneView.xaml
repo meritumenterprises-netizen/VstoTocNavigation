@@ -46,17 +46,13 @@
     </UserControl.Resources>
     <Grid Margin="8">
         <Grid.RowDefinitions>
-            <RowDefinition Height="32" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="24" />
             <RowDefinition Height="28" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
-        <Grid VerticalAlignment="Center">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="*" />
-            </Grid.ColumnDefinitions>
+        <WrapPanel VerticalAlignment="Center" MinHeight="32">
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                 <TextBlock Text="TOC" VerticalAlignment="Center" />
                 <ToggleButton x:Name="ModeSwitch" Style="{StaticResource ModeSwitchStyle}"
@@ -65,11 +61,16 @@
                               Checked="ModeSwitch_Changed" Unchecked="ModeSwitch_Changed" />
                 <TextBlock Text="Headings" VerticalAlignment="Center" />
             </StackPanel>
-            <Button x:Name="RebuildButton" Grid.Column="1" Content="Rebuild" Click="RebuildButton_Click"
-                    Margin="8,0,0,0" Padding="6,0" MinHeight="24" FontSize="12"
-                    HorizontalAlignment="Left" AutomationProperties.Name="Rebuild"
-                    ToolTip="Rebuild the selected tree" />
-        </Grid>
+            <StackPanel Orientation="Horizontal" Margin="8,0,0,0" VerticalAlignment="Center">
+                <Button x:Name="RebuildButton" Content="Rebuild" IsEnabled="False" Click="RebuildButton_Click"
+                        Padding="6,0" MinHeight="24" FontSize="12"
+                        AutomationProperties.Name="Rebuild" ToolTip="Rebuild the selected tree" />
+                <TextBlock x:Name="RebuildCountdown" Text="00:00" Width="42" Margin="4,0,0,0"
+                           FontFamily="Consolas" FontSize="12" TextAlignment="Center" VerticalAlignment="Center"
+                           AutomationProperties.Name="Time until automatic rebuild"
+                           ToolTip="Time remaining until automatic Headings rebuild" />
+            </StackPanel>
+        </WrapPanel>
         <Label Grid.Row="1" Content="Search for" Target="{Binding ElementName=SearchTextBox}"
                Padding="0" VerticalAlignment="Center" />
         <TextBox x:Name="SearchTextBox" Grid.Row="2" Margin="0,0,0,4"

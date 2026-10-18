@@ -356,7 +356,7 @@ public static class NativeHeadingSearchProbe
         ExecuteCount = 0;
         Word.Document document = CreateDocument();
         MethodInfo method = view.GetType().GetMethod("GetHeadingsByStyleAsync", BindingFlags.Instance | BindingFlags.NonPublic);
-        return (Task)method.Invoke(view, new object[] { document, token });
+        return (Task)method.Invoke(view, new object[] { document, token, true });
     }
 
     public static void Verify(Task task)

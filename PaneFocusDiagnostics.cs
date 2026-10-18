@@ -26,6 +26,22 @@ namespace VstoTocNavigation
             return source != null && !source.IsDisposed && GetFocus() == source.Handle;
         }
 
+        internal static void RecordLifecycle(string action, Exception error = null)
+        {
+            if (Interlocked.Increment(ref records) > 400)
+                return;
+            try
+            {
+                string details = error == null ? string.Empty : " error=" + error.GetType().FullName +
+                    " hresult=" + error.HResult.ToString("X8", CultureInfo.InvariantCulture) +
+                    " stack=" + error.StackTrace;
+                EnqueueRecord(string.Format(CultureInfo.InvariantCulture,
+                    "{0:O} build={1} action={2}{3}\r\n", DateTime.UtcNow,
+                    typeof(PaneFocusDiagnostics).Module.ModuleVersionId, action, details));
+            }
+            catch { /* Startup diagnostics must not prevent the add-in from loading. */ }
+        }
+
         internal static void Record(FrameworkElement view, string action)
         {
             if (Interlocked.Increment(ref records) > 400)
@@ -43,19 +59,24 @@ namespace VstoTocNavigation
                     source == null || source.IsDisposed ? IntPtr.Zero : source.Handle,
                     GetCapture(), Describe(Keyboard.FocusedElement), Describe(Mouse.Captured),
                     view.IsLoaded, view.IsEnabled);
-                lock (pendingRecords)
-                {
-                    pendingRecords.Enqueue(line);
-                    if (!writerPending)
-                    {
-                        writerPending = true;
-                        ThreadPool.QueueUserWorkItem(WritePendingRecords);
-                    }
-                }
+                EnqueueRecord(line);
             }
             catch
             {
                 // Diagnostic failures must never interrupt Office input. No document/query text is logged.
+            }
+        }
+
+        private static void EnqueueRecord(string line)
+        {
+            lock (pendingRecords)
+            {
+                pendingRecords.Enqueue(line);
+                if (!writerPending)
+                {
+                    writerPending = true;
+                    ThreadPool.QueueUserWorkItem(WritePendingRecords);
+                }
             }
         }
 

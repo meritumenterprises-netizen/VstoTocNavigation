@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Runtime.InteropServices;
@@ -21,6 +22,11 @@ namespace VstoTocNavigation
         private readonly Word.Window wordWindow;
         private readonly List<TreeViewItem> nodes = new List<TreeViewItem>();
         private readonly DispatcherTimer documentRefreshTimer;
+        private readonly DispatcherTimer headingRebuildTimer;
+        private readonly DispatcherTimer headingCountdownTimer;
+        private bool headingChangesPending;
+        private DateTime headingRebuildDueUtc;
+        private CancellationTokenSource headingRebuildCancellation;
         private bool scrollPending;
         private int focusRequestVersion;
         private int highlightVersion;
@@ -90,6 +96,14 @@ namespace VstoTocNavigation
                 Interval = TimeSpan.FromMilliseconds(750)
             };
             documentRefreshTimer.Tick += DocumentRefreshTimer_Tick;
+            headingRebuildTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher);
+            headingRebuildTimer.Tick += HeadingRebuildTimer_Tick;
+            headingCountdownTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher)
+            {
+                Interval = TimeSpan.FromSeconds(1)
+            };
+            headingCountdownTimer.Tick += HeadingCountdownTimer_Tick;
+            UpdateRebuildCountdown();
             Loaded += (sender, args) =>
             {
                 PaneFocusDiagnostics.Record(this, "pane_loaded");
@@ -160,6 +174,7 @@ namespace VstoTocNavigation
         private void ResetDocumentState()
         {
             CancelRefresh();
+            ClearHeadingChanges();
             refreshCancellation = null;
             monitorCancellation = null;
             ClearDisplayedTree();
@@ -226,6 +241,7 @@ namespace VstoTocNavigation
             refreshCancellation = cancellation;
             scanningDocument = document;
             scanningHeadings = headings;
+            UpdateRebuildButton();
             SetScanProgress("Scanning document", 0);
             RunRefresh(cancellation, document, headings);
         }
@@ -264,6 +280,8 @@ namespace VstoTocNavigation
                 displayedHeadings = headings;
                 displayedTocCount = headings ? 0 : document.TablesOfContents.Count;
                 SaveDisplayedTreeCache();
+                if (headings)
+                    ClearHeadingChanges();
             }
             catch (OperationCanceledException)
             {
@@ -280,6 +298,9 @@ namespace VstoTocNavigation
                     refreshCancellation = null;
                     ScanStatus.Visibility = Visibility.Collapsed;
                     QueueDocumentSelectionSync();
+                    UpdateRebuildButton();
+                    if (headingChangesPending && !headingRebuildTimer.IsEnabled)
+                        ScheduleHeadingRebuild();
                 }
                 cancellation.Dispose();
             }
@@ -291,6 +312,8 @@ namespace VstoTocNavigation
                 refreshCancellation.Cancel();
             if (monitorCancellation != null)
                 monitorCancellation.Cancel();
+            if (headingRebuildCancellation != null)
+                headingRebuildCancellation.Cancel();
         }
 
         private void ShowNoTableOfContents(Word.Document document)
@@ -401,13 +424,18 @@ namespace VstoTocNavigation
             ScrollViewer viewer = preserveState ? FindVisualChild<ScrollViewer>(ResultsTree) : null;
             double offset = viewer == null ? 0 : viewer.VerticalOffset;
             token.ThrowIfCancellationRequested();
-            renderIncomplete = true;
+            List<TreeViewItem> roots = new List<TreeViewItem>();
+            List<TreeViewItem> replacement = new List<TreeViewItem>();
+            await BuildNodesAsync(entries, token, roots.Add, replacement, ModeSwitch.IsChecked == true);
+            token.ThrowIfCancellationRequested();
+
+            if (selectedIndex >= 0 && selectedIndex < replacement.Count)
+                replacement[selectedIndex].IsSelected = true;
+            // Publish only complete trees; cancellation leaves the displayed snapshot untouched.
             ClearDisplayedTree();
             nodes.Clear();
-            await BuildNodesAsync(entries, token, node => ResultsTree.Items.Add(node), nodes, ModeSwitch.IsChecked == true);
-
-            if (selectedIndex >= 0 && selectedIndex < nodes.Count && !nodes.Exists(node => node.IsSelected))
-                nodes[selectedIndex].IsSelected = true;
+            nodes.AddRange(replacement);
+            ResultsTree.ItemsSource = roots;
             if (viewer != null)
                 viewer.ScrollToVerticalOffset(offset);
             renderIncomplete = false;
@@ -471,7 +499,96 @@ namespace VstoTocNavigation
 
         private void RebuildButton_Click(object sender, RoutedEventArgs e)
         {
+            if (!RebuildButton.IsEnabled)
+                return;
             QueueRefresh(true);
+        }
+
+        private void UpdateRebuildButton()
+        {
+            if (RebuildButton != null)
+                RebuildButton.IsEnabled = headingChangesPending && refreshCancellation == null &&
+                    headingRebuildCancellation == null;
+            UpdateRebuildCountdown();
+        }
+
+        private void HeadingCountdownTimer_Tick(object sender, EventArgs e)
+        {
+            UpdateRebuildCountdown();
+        }
+
+        private void UpdateRebuildCountdown()
+        {
+            if (RebuildCountdown == null)
+                return;
+            int seconds = headingChangesPending
+                ? (int)Math.Max(0, Math.Ceiling((headingRebuildDueUtc - DateTime.UtcNow).TotalSeconds)) : 0;
+            RebuildCountdown.Text = string.Format(CultureInfo.InvariantCulture, "{0:00}:{1:00}", seconds / 60, seconds % 60);
+            RebuildCountdown.Foreground = headingChangesPending ? Foreground : SystemColors.GrayTextBrush;
+            if (headingChangesPending && !stopped)
+                headingCountdownTimer?.Start();
+            else
+                headingCountdownTimer?.Stop();
+        }
+
+        private void ClearHeadingChanges()
+        {
+            headingChangesPending = false;
+            headingRebuildDueUtc = default(DateTime);
+            headingRebuildTimer?.Stop();
+            UpdateRebuildButton();
+        }
+
+        private void ScheduleHeadingRebuild()
+        {
+            if (!headingChangesPending || stopped)
+                return;
+            TimeSpan remaining = headingRebuildDueUtc - DateTime.UtcNow;
+            headingRebuildTimer.Interval = remaining > TimeSpan.Zero ? remaining : TimeSpan.FromSeconds(5);
+            headingRebuildTimer.Start();
+        }
+
+        private async void HeadingRebuildTimer_Tick(object sender, EventArgs e)
+        {
+            headingRebuildTimer.Stop();
+            if (!headingChangesPending || stopped)
+                return;
+            if (DateTime.UtcNow < headingRebuildDueUtc || refreshCancellation != null ||
+                monitorCancellation != null || refreshRequestPending || headingRebuildCancellation != null)
+            {
+                ScheduleHeadingRebuild();
+                return;
+            }
+            if (ModeSwitch.IsChecked == true)
+            {
+                QueueRefresh(true);
+                return;
+            }
+            CancellationTokenSource cancellation = new CancellationTokenSource();
+            headingRebuildCancellation = cancellation;
+            UpdateRebuildButton();
+            try
+            {
+                Word.Document document = contextDocument;
+                NavigationTreeCache cache;
+                if (document != null && headingCaches.TryGetValue(document, out cache))
+                {
+                    List<NavigationEntry> entries = await GetHeadingsByStyleAsync(document, cancellation.Token, false);
+                    await UpdateCachedNodesAsync(cache, entries, cancellation.Token, true);
+                    cancellation.Token.ThrowIfCancellationRequested();
+                    ClearHeadingChanges();
+                }
+            }
+            catch (OperationCanceledException) { }
+            catch (COMException) { }
+            finally
+            {
+                if (ReferenceEquals(headingRebuildCancellation, cancellation))
+                    headingRebuildCancellation = null;
+                cancellation.Dispose();
+                UpdateRebuildButton();
+                ScheduleHeadingRebuild();
+            }
         }
 
         private void ModeSwitch_Changed(object sender, RoutedEventArgs e)
@@ -480,6 +597,7 @@ namespace VstoTocNavigation
             pendingSelectionDocument = null;
             QueueRefresh(false);
             UpdateDocumentWatcher();
+            UpdateRebuildButton();
         }
 
         private void UpdateDocumentWatcher()
@@ -500,6 +618,10 @@ namespace VstoTocNavigation
         public void StopWatchingDocument()
         {
             stopped = true;
+            headingRebuildTimer.Stop();
+            headingRebuildTimer.Tick -= HeadingRebuildTimer_Tick;
+            headingCountdownTimer.Stop();
+            headingCountdownTimer.Tick -= HeadingCountdownTimer_Tick;
             CancelRefresh();
             documentRefreshTimer.Stop();
             documentRefreshTimer.Tick -= DocumentRefreshTimer_Tick;
@@ -512,13 +634,13 @@ namespace VstoTocNavigation
 
         private void DocumentRefreshTimer_Tick(object sender, EventArgs e)
         {
-            if (IsVisible && refreshCancellation == null && monitorCancellation == null && !refreshRequestPending && !stopped)
+            if (IsVisible && refreshCancellation == null && headingRebuildCancellation == null && monitorCancellation == null && !refreshRequestPending && !stopped)
                 MonitorDocumentChanges();
         }
 
         public void TrackHeadingEditRange(Word.Range range)
         {
-            if (stopped || contextDocument == null || !headingCaches.ContainsKey(contextDocument) ||
+            if (stopped || headingChangesPending || contextDocument == null || !headingCaches.ContainsKey(contextDocument) ||
                 range.StoryType != Word.WdStoryType.wdMainTextStory)
                 return;
             Word.Range tracked = range.Duplicate;
@@ -645,19 +767,24 @@ namespace VstoTocNavigation
             return 0;
         }
 
-        private void RefreshHeadingStructure(Word.Document document)
+        private void MarkHeadingChanges()
         {
             headingEditRanges.Clear();
-            if (displayedHeadings)
-                QueueRefresh(true);
-            else
-                headingCaches.Remove(document);
+            if (!headingChangesPending)
+            {
+                headingChangesPending = true;
+                headingRebuildDueUtc = DateTime.UtcNow.AddMinutes(5);
+                ScheduleHeadingRebuild();
+            }
+            UpdateRebuildButton();
         }
 
         private async Task MonitorHeadingCacheAsync(Word.Document document, CancellationToken token)
         {
             NavigationTreeCache cache;
             if (!headingCaches.TryGetValue(document, out cache))
+                return;
+            if (headingChangesPending)
                 return;
             EnsureHeadingStyleNames(document);
 
@@ -672,7 +799,7 @@ namespace VstoTocNavigation
                 Word.Range range = entry.Range;
                 if (range.End <= range.Start)
                 {
-                    RefreshHeadingStructure(document);
+                    MarkHeadingChanges();
                     return;
                 }
                 Word.Paragraph paragraph = range.Paragraphs.First;
@@ -680,22 +807,20 @@ namespace VstoTocNavigation
                 int start = paragraphRange.Start;
                 if (GetHeadingLevel(paragraph) != entry.Level || knownHeadings.ContainsKey(start))
                 {
-                    RefreshHeadingStructure(document);
+                    MarkHeadingChanges();
                     return;
                 }
                 knownHeadings.Add(start, entry.Level);
                 string text = (paragraphRange.Text ?? string.Empty).Replace("\r", string.Empty)
                     .Replace("\a", string.Empty).Trim();
-                if (text.Length == 0)
+                if (text != entry.Text)
                 {
-                    RefreshHeadingStructure(document);
+                    MarkHeadingChanges();
                     return;
                 }
-                if (text != entry.Text || range.End != paragraphRange.End)
+                if (range.End != paragraphRange.End)
                 {
                     node.Tag = new NavigationEntry(text, entry.Level, paragraphRange.Duplicate);
-                    if (text != entry.Text)
-                        HighlightNode(node);
                 }
                 if (index % 8 == 7 || batch.ElapsedMilliseconds >= 4)
                 {
@@ -723,7 +848,7 @@ namespace VstoTocNavigation
                         {
                             if (!string.IsNullOrWhiteSpace((range.Text ?? string.Empty).Trim('\r', '\a')))
                             {
-                                RefreshHeadingStructure(document);
+                                MarkHeadingChanges();
                                 return;
                             }
                         }
@@ -741,10 +866,11 @@ namespace VstoTocNavigation
         private async Task<bool> MonitorTocCacheAsync(Word.Document document, CancellationToken token)
         {
             NavigationTreeCache cache;
-            if (!tocCaches.TryGetValue(document, out cache))
-                return false;
             int count = document.TablesOfContents.Count;
-            bool changed = count != cache.TocCount || count != cache.TocSnapshots.Count;
+            bool hasCache = tocCaches.TryGetValue(document, out cache);
+            if (!hasCache && count == 0)
+                return false;
+            bool changed = !hasCache || count != cache.TocCount || count != cache.TocSnapshots.Count;
             for (int index = 0; !changed && index < count; index++)
             {
                 token.ThrowIfCancellationRequested();
@@ -760,23 +886,41 @@ namespace VstoTocNavigation
                 return true;
             }
 
-            // Refresh a loaded but hidden TOC without switching modes or invalidating Headings.
+            // Insertion also initializes a hidden TOC cache if this mode has never been opened.
             TocTreeSnapshot snapshot = await ReadTocSnapshotAsync(document, token, false);
+            if (!hasCache)
+                cache = new NavigationTreeCache
+                {
+                    Document = document,
+                    Nodes = new List<TreeViewItem>(),
+                    Roots = new List<TreeViewItem>()
+                };
             await UpdateCachedTocAsync(cache, snapshot, token);
+            tocCaches[document] = cache;
             return false;
         }
 
         private async Task UpdateCachedTocAsync(NavigationTreeCache cache, TocTreeSnapshot snapshot,
             CancellationToken token)
         {
+            await UpdateCachedNodesAsync(cache, snapshot.Entries, token, false);
+            if (snapshot.Ranges.Count == 0)
+                cache.Roots.Add(new TreeViewItem { Header = "No table of contents in this document" });
+            cache.TocCount = snapshot.Ranges.Count;
+            cache.TocSnapshots = snapshot.Ranges;
+        }
+
+        private async Task UpdateCachedNodesAsync(NavigationTreeCache cache, List<NavigationEntry> entries,
+            CancellationToken token, bool headings)
+        {
             int previousIndex = cache.SelectedNode == null ? -1 : cache.Nodes.IndexOf(cache.SelectedNode);
             if (previousIndex < 0)
                 previousIndex = cache.Nodes.FindIndex(node => node.IsSelected);
             NavigationEntry selected = previousIndex < 0 ? null : (NavigationEntry)cache.Nodes[previousIndex].Tag;
-            int selectedIndex = FindSelectionIndex(snapshot.Entries, selected, previousIndex, false);
-            bool sameStructure = cache.Nodes.Count == snapshot.Entries.Count;
+            int selectedIndex = FindSelectionIndex(entries, selected, previousIndex, headings);
+            bool sameStructure = cache.Nodes.Count == entries.Count;
             for (int index = 0; sameStructure && index < cache.Nodes.Count; index++)
-                sameStructure = ((NavigationEntry)cache.Nodes[index].Tag).Level == snapshot.Entries[index].Level;
+                sameStructure = ((NavigationEntry)cache.Nodes[index].Tag).Level == entries[index].Level;
 
             List<TreeViewItem> updatedNodes = cache.Nodes;
             List<TreeViewItem> roots = cache.Roots;
@@ -784,33 +928,24 @@ namespace VstoTocNavigation
                 roots = new List<TreeViewItem>();
             if (sameStructure)
             {
-                for (int index = 0; index < updatedNodes.Count; index++)
-                {
-                    token.ThrowIfCancellationRequested();
-                    updatedNodes[index].Tag = snapshot.Entries[index];
-                    HighlightNode(updatedNodes[index]);
-                    if (index % 16 == 15)
-                        await PauseForInputAsync(token);
-                }
+                List<Inline[]> headers = await PrepareHeadersAsync(entries, token);
+                token.ThrowIfCancellationRequested();
+                ApplyPreparedHeaders(updatedNodes, entries, headers);
             }
             else
             {
                 updatedNodes = new List<TreeViewItem>();
                 roots = new List<TreeViewItem>();
-                await BuildNodesAsync(snapshot.Entries, token, roots.Add, updatedNodes, false);
+                await BuildNodesAsync(entries, token, roots.Add, updatedNodes, headings);
             }
             token.ThrowIfCancellationRequested();
             foreach (TreeViewItem node in updatedNodes)
                 node.IsSelected = false;
             if (selectedIndex >= 0)
                 updatedNodes[selectedIndex].IsSelected = true;
-            if (snapshot.Ranges.Count == 0)
-                roots.Add(new TreeViewItem { Header = "No table of contents in this document" });
             cache.Nodes = updatedNodes;
             cache.Roots = roots;
             cache.SelectedNode = selectedIndex < 0 ? null : updatedNodes[selectedIndex];
-            cache.TocCount = snapshot.Ranges.Count;
-            cache.TocSnapshots = snapshot.Ranges;
             cache.SearchText = SearchTextBox.Text;
         }
 
@@ -870,17 +1005,10 @@ namespace VstoTocNavigation
                 return;
             }
 
-            // Text edits keep the existing nodes, selection, expansion, and scroll position.
-            for (int index = 0; index < entries.Count; index++)
-            {
-                NavigationEntry previous = (NavigationEntry)nodes[index].Tag;
-                token.ThrowIfCancellationRequested();
-                nodes[index].Tag = entries[index];
-                if (previous.Text != entries[index].Text)
-                    HighlightNode(nodes[index]);
-                if (index % 32 == 31)
-                    await PauseForInputAsync(token);
-            }
+            List<Inline[]> headers = await PrepareHeadersAsync(entries, token);
+            token.ThrowIfCancellationRequested();
+            // No dispatcher yield during publication: Word never displays a half-updated snapshot.
+            ApplyPreparedHeaders(nodes, entries, headers);
             if (nodes.FindIndex(node => node.IsSelected) == previousSelection)
             {
                 if (previousSelection >= 0 && previousSelection != selectedIndex)
@@ -1036,8 +1164,46 @@ namespace VstoTocNavigation
 
         private void HighlightNode(TreeViewItem node, string query)
         {
-            TextBlock header = (TextBlock)node.Header;
-            string text = ((NavigationEntry)node.Tag).Text;
+            HighlightHeader((TextBlock)node.Header, ((NavigationEntry)node.Tag).Text, query);
+        }
+
+        private async Task<List<Inline[]>> PrepareHeadersAsync(List<NavigationEntry> entries, CancellationToken token)
+        {
+            List<Inline[]> headers = new List<Inline[]>(entries.Count);
+            Stopwatch batch = Stopwatch.StartNew();
+            foreach (NavigationEntry entry in entries)
+            {
+                token.ThrowIfCancellationRequested();
+                TextBlock header = new TextBlock();
+                HighlightHeader(header, entry.Text, SearchTextBox.Text.Trim());
+                Inline[] inlines = new Inline[header.Inlines.Count];
+                header.Inlines.CopyTo(inlines, 0);
+                header.Inlines.Clear();
+                headers.Add(inlines);
+                if (headers.Count % 16 == 0 || batch.ElapsedMilliseconds >= 4)
+                {
+                    await PauseForInputAsync(token);
+                    batch.Restart();
+                }
+            }
+            return headers;
+        }
+
+        private static void ApplyPreparedHeaders(List<TreeViewItem> targetNodes, List<NavigationEntry> entries,
+            List<Inline[]> headers)
+        {
+            for (int index = 0; index < entries.Count; index++)
+            {
+                targetNodes[index].Tag = entries[index];
+                TextBlock header = (TextBlock)targetNodes[index].Header;
+                header.Text = entries[index].Text;
+                header.Inlines.Clear();
+                header.Inlines.AddRange(headers[index]);
+            }
+        }
+
+        private static void HighlightHeader(TextBlock header, string text, string query)
+        {
             header.Text = text;
             header.Inlines.Clear();
             int start = 0;
@@ -1219,7 +1385,7 @@ namespace VstoTocNavigation
         }
 
         private async Task<List<NavigationEntry>> GetHeadingsByStyleAsync(Word.Document document,
-            CancellationToken token)
+            CancellationToken token, bool reportProgress = true)
         {
             headingStyleNames = null;
             Word.Range content = document.Content;
@@ -1233,7 +1399,7 @@ namespace VstoTocNavigation
                 Word.WdBuiltinStyle.wdStyleHeading4
             };
             SortedDictionary<int, NavigationEntry> entries = new SortedDictionary<int, NavigationEntry>();
-            SetScanProgress("Scanning headings", 0);
+            if (reportProgress) SetScanProgress("Scanning headings", 0);
 
             for (int pass = 0; pass < styles.Length; pass++)
             {
@@ -1272,7 +1438,7 @@ namespace VstoTocNavigation
 
                     cursor = next;
                     int passPercent = end == start ? 100 : (int)(100L * (cursor - start) / (end - start));
-                    SetScanProgress("Scanning headings", (pass * 100 + passPercent) / styles.Length);
+                    if (reportProgress) SetScanProgress("Scanning headings", (pass * 100 + passPercent) / styles.Length);
                     searchRange.SetRange(cursor, end);
                     if (++matches % 16 == 0 || batch.ElapsedMilliseconds >= 8)
                     {
@@ -1280,7 +1446,7 @@ namespace VstoTocNavigation
                         batch.Restart();
                     }
                 }
-                SetScanProgress("Scanning headings", (pass + 1) * 100 / styles.Length);
+                if (reportProgress) SetScanProgress("Scanning headings", (pass + 1) * 100 / styles.Length);
             }
             return new List<NavigationEntry>(entries.Values);
         }

@@ -229,6 +229,14 @@ try {
     $search.Text = ''
     $viewer.ScrollToTop()
     Pump-Layout
+    $countdown = $viewType.GetField('RebuildCountdown', $flags).GetValue($view)
+    $rebuildButton = $viewType.GetField('RebuildButton', $flags).GetValue($view)
+    $countdownPosition = $countdown.TranslatePoint([Windows.Point]::new(0, 0), $view)
+    $buttonPosition = $rebuildButton.TranslatePoint([Windows.Point]::new(0, 0), $view)
+    $searchPosition = $search.TranslatePoint([Windows.Point]::new(0, 0), $view)
+    Assert ($countdownPosition.X -ge $buttonPosition.X + $rebuildButton.ActualWidth - 0.5 -and
+            $countdownPosition.X + $countdown.ActualWidth -le $view.ActualWidth -and
+            $countdownPosition.Y + $countdown.ActualHeight -le $searchPosition.Y) 'The countdown must remain next to Rebuild and inside a narrow pane without overlapping Search.'
     $search.Text = 'Item 35'
     Pump-Layout
     Assert-Context 34
@@ -335,16 +343,34 @@ try {
     for ($number = 0; $number -lt 600; $number++) {
         $large.Add([Activator]::CreateInstance($entryType, [object[]]@(('Large heading {0}' -f $number), 1, $null)))
     }
+    $previousNodes = @($nodes)
+    $previousRoots = @($tree.Items)
     $task = Start-Render $large ([Threading.CancellationToken]::None)
     Assert (-not $task.IsCompleted) 'Large tree generation must yield to input.'
+    Assert ($nodes.Count -eq $previousNodes.Count -and [object]::ReferenceEquals($nodes[0], $previousNodes[0]) -and [object]::ReferenceEquals($tree.Items[0], $previousRoots[0])) 'Building must leave the previous tree attached and unchanged.'
     $probe = @{ Ran = $false; Partial = $false }
     $callback = [Action]{
         $probe.Ran = $true
-        $probe.Partial = $nodes.Count -lt 600
+        $probe.Partial = $nodes.Count -eq $previousNodes.Count -and [object]::ReferenceEquals($nodes[0], $previousNodes[0])
     }.GetNewClosure()
     $null = $view.Dispatcher.BeginInvoke([Windows.Threading.DispatcherPriority]::Input, $callback)
     Wait-Task $task
     Assert ($probe.Ran -and $probe.Partial -and $nodes.Count -eq 600) 'Input must run while the list is being built.'
+    $replacementText = [Activator]::CreateInstance($snapshotType)
+    for ($number = 0; $number -lt 600; $number++) {
+        $replacementText.Add([Activator]::CreateInstance($entryType, [object[]]@(('Replacement heading {0}' -f $number), 1, $null)))
+    }
+    $originalFirstNode = $nodes[0]
+    $cancelText = New-Object Threading.CancellationTokenSource
+    $textTask = $syncMethod.Invoke($view, [object[]]@($replacementText, $cancelText.Token))
+    Assert (-not $textTask.IsCompleted -and $nodes[0].Tag.Text -eq 'Large heading 0' -and $nodes[0].Header.Text -eq 'Large heading 0') 'Text refreshes must not publish their first batch early.'
+    $cancelText.Cancel()
+    while (-not $textTask.IsCompleted) { Pump-Layout; Start-Sleep -Milliseconds 5 }
+    Assert ($textTask.IsCanceled -and $nodes[0].Tag.Text -eq 'Large heading 0' -and $nodes[599].Tag.Text -eq 'Large heading 599') 'Cancelling a text refresh must retain all original entries.'
+    $cancelText.Dispose()
+    Invoke-Snapshot $replacementText
+    Assert ([object]::ReferenceEquals($nodes[0], $originalFirstNode) -and $nodes[0].Header.Text -eq 'Replacement heading 0' -and $nodes[599].Header.Text -eq 'Replacement heading 599') ('A finished text refresh must publish all labels while preserving node identity. Same node: {0}; first: {1}; last: {2}; tag: {3}; inlines: {4}' -f [object]::ReferenceEquals($nodes[0], $originalFirstNode), $nodes[0].Header.Text, $nodes[599].Header.Text, $nodes[599].Tag.Text, (@($nodes[599].Header.Inlines | ForEach-Object {$_.Text}) -join '|'))
+    Invoke-Snapshot $large
     $search.Text = 'Large heading'
     $highlightProbe = @{ Partial = $false; InputRan = $false }
     $duringHighlights = [Action]{
@@ -370,9 +396,16 @@ try {
     $cancellation.Cancel()
     while (-not $task.IsCompleted) { Pump-Layout; Start-Sleep -Milliseconds 5 }
     Assert ($task.IsCanceled) 'Cancelled builds must stop.'
+    Assert ($nodes.Count -eq 600 -and [object]::ReferenceEquals($nodes[0], $originalFirstNode)) 'Cancelling a structural build must keep the complete previous tree.'
     $cancellation.Dispose()
     Invoke-Render $toc
     Assert ($nodes.Count -eq 4) 'A fresh build must replace cancelled work.'
+    $viewType.GetMethod('ClearDisplayedTree', $flags).Invoke($view, $null)
+    $nodes.Clear()
+    $task = Start-Render $large ([Threading.CancellationToken]::None)
+    Assert (-not $task.IsCompleted -and $nodes.Count -eq 0 -and $tree.Items.Count -eq 0) 'An initial build must remain empty until the full tree is ready.'
+    Wait-Task $task
+    Assert ($nodes.Count -eq 600 -and $tree.Items.Count -eq 600) 'An initial build must publish the whole tree at completion.'
 
     $nativeTask = [NativeHeadingSearchProbe]::Start($view, [Threading.CancellationToken]::None)
     Wait-Task $nativeTask
@@ -458,7 +491,7 @@ try {
     Assert (@($nodes[34].Header.Inlines | Where-Object { $_.Background -eq [Windows.Media.Brushes]::Yellow }).Count -eq 1) 'Search highlighting must continue working on cached headings.'
     $snapshot.Add([Activator]::CreateInstance($entryType, [object[]]@('Added cached heading', 1, $null)))
     Invoke-Snapshot $snapshot
-    Assert ($nodes.Count -eq 61 -and $null -eq $tree.ItemsSource) 'Structural edits must rebuild a restored cache without an ItemsSource error.'
+    Assert ($nodes.Count -eq 61 -and $null -ne $tree.ItemsSource) 'Structural edits must atomically replace a restored cache without an ItemsSource error.'
     $previousDocument = [NativeHeadingSearchProbe]::CreateDocument()
     $nextDocument = [NativeHeadingSearchProbe]::CreateDocument()
     $viewType.GetField('displayedDocument', $flags).SetValue($view, $previousDocument.PSObject.BaseObject)
@@ -526,6 +559,9 @@ try {
         Assert ($cacheStatus.Visibility -eq [Windows.Visibility]::Collapsed) 'Cached mode switching must not show scan progress.'
         $cacheSwitch.IsChecked = $false
         Wait-Refresh $cacheView
+        Assert (-not $rebuild.IsEnabled) 'Rebuild must remain disabled after initial loading and unchanged mode switches.'
+        $null = $viewType.GetMethod('MarkHeadingChanges', $flags).Invoke($cacheView, $null)
+        Assert ($rebuild.IsEnabled) 'A detected heading change must enable Rebuild.'
         $rebuild.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
         Wait-Refresh $cacheView
         Assert ([NativeHeadingSearchProbe]::TocReadCount -eq $tocReads + 1 -and [NativeHeadingSearchProbe]::ExecuteCount -eq $headingReads) 'Rebuild in TOC mode must rescan only TOC.'
@@ -535,6 +571,7 @@ try {
         $rebuild.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
         Wait-Refresh $cacheView
         Assert ([NativeHeadingSearchProbe]::TocReadCount -eq $tocReads + 1 -and [NativeHeadingSearchProbe]::ExecuteCount -gt $headingReads) 'Rebuild in Headings mode must rescan only Headings.'
+        Assert (-not $rebuild.IsEnabled) 'A successful Headings rebuild must disable Rebuild again.'
         $cacheSwitch.IsChecked = $false
         Wait-Refresh $cacheView
         Assert ($firstTocNode.IsSelected) 'Rebuilding Headings must preserve the cached TOC selection.'

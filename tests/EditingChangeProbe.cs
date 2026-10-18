@@ -37,6 +37,7 @@ public sealed class EditingChangeProbe
     public int[] SelectionIndexes = { 0 };
     public bool HasToc = true;
     public bool RejectHeadingStyles;
+    public bool RejectHeadingFind;
     public int HeadingFindCalls;
     public int TocXmlReads;
     public int ParagraphCountReads;
@@ -125,6 +126,7 @@ public sealed class EditingChangeProbe
                         if (find.MethodName == "ClearFormatting") return null;
                         if (find.MethodName == "set_Style") { level = -Convert.ToInt32(find.Args[0]) - 1; return null; }
                         if (find.MethodName != "Execute") throw new NotSupportedException(find.MethodName);
+                        if (RejectHeadingFind) throw new System.Runtime.InteropServices.COMException("Word is busy", unchecked((int)0x8001010A));
                         HeadingFindCalls++;
                         ParagraphState match = Paragraphs.FirstOrDefault(p => !p.Deleted && !p.CustomStyle &&
                             p.Level == level && p.Start >= cursor.Start && p.Start < cursor.End);
