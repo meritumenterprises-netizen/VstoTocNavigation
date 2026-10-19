@@ -265,6 +265,7 @@ namespace VstoTocNavigation
                 if (!headings && document.TablesOfContents.Count == 0)
                 {
                     ShowNoTableOfContents(document);
+                    await InitializeTreeCachesAsync(document, token, true);
                     return;
                 }
 
@@ -282,6 +283,7 @@ namespace VstoTocNavigation
                 SaveDisplayedTreeCache();
                 if (headings)
                     ClearHeadingChanges();
+                await InitializeTreeCachesAsync(document, token, true);
             }
             catch (OperationCanceledException)
             {
@@ -314,6 +316,36 @@ namespace VstoTocNavigation
                 monitorCancellation.Cancel();
             if (headingRebuildCancellation != null)
                 headingRebuildCancellation.Cancel();
+        }
+
+        private async Task InitializeTreeCachesAsync(Word.Document document, CancellationToken token, bool reportProgress)
+        {
+            foreach (bool headings in new[] { false, true })
+            {
+                token.ThrowIfCancellationRequested();
+                Dictionary<Word.Document, NavigationTreeCache> caches = headings ? headingCaches : tocCaches;
+                if (caches.ContainsKey(document))
+                    continue;
+                NavigationTreeCache cache = new NavigationTreeCache
+                {
+                    Document = document,
+                    Headings = headings,
+                    Nodes = new List<TreeViewItem>(),
+                    Roots = new List<TreeViewItem>()
+                };
+                if (headings)
+                {
+                    List<NavigationEntry> entries = await GetHeadingsByStyleAsync(document, token, reportProgress);
+                    await UpdateCachedNodesAsync(cache, entries, token, true);
+                }
+                else
+                {
+                    TocTreeSnapshot snapshot = await ReadTocSnapshotAsync(document, token, reportProgress);
+                    await UpdateCachedTocAsync(cache, snapshot, token);
+                }
+                token.ThrowIfCancellationRequested();
+                caches[document] = cache;
+            }
         }
 
         private void ShowNoTableOfContents(Word.Document document)
@@ -507,7 +539,7 @@ namespace VstoTocNavigation
         private void UpdateRebuildButton()
         {
             if (RebuildButton != null)
-                RebuildButton.IsEnabled = headingChangesPending && refreshCancellation == null &&
+                RebuildButton.IsEnabled = !stopped && contextDocument != null && refreshCancellation == null &&
                     headingRebuildCancellation == null;
             UpdateRebuildCountdown();
         }
@@ -773,7 +805,7 @@ namespace VstoTocNavigation
             if (!headingChangesPending)
             {
                 headingChangesPending = true;
-                headingRebuildDueUtc = DateTime.UtcNow.AddMinutes(5);
+                headingRebuildDueUtc = DateTime.UtcNow.AddMinutes(10);
                 ScheduleHeadingRebuild();
             }
             UpdateRebuildButton();
@@ -964,6 +996,8 @@ namespace VstoTocNavigation
                 }
                 if (document == null)
                     return;
+                // Retry any initial cache population interrupted by a mode switch or a busy Word call.
+                await InitializeTreeCachesAsync(document, token, false);
                 if (await MonitorTocCacheAsync(document, token))
                     return;
                 await MonitorHeadingCacheAsync(document, token);

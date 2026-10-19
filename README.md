@@ -90,9 +90,10 @@ This synchronization preserves Word focus, the search query, and the existing ca
 
 ## Caching And Rebuild
 
-The first visit to a mode retrieves its structure and caches the tree in memory.
-Switching back to an already loaded mode reuses its existing nodes rather than
-running another full scan. Cached trees retain their selection, expansion state,
+Opening a document automatically builds both TOC and Headings trees in memory.
+The selected view is populated first, followed by the other mode's hidden cache.
+Switching modes, including the first switch, reuses the prepared nodes rather
+than running another full scan. Cached trees retain their selection, expansion state,
 and scroll position; the current search query is applied when they are shown.
 
 **Rebuild** bypasses the cache for the currently selected mode only. In TOC mode
@@ -101,14 +102,16 @@ searches. It does **not** generate or update Word's table-of-contents field and
 does not modify document content. Use Word's own TOC update command to regenerate
 the table first.
 
-Rebuild is disabled after startup. A detected addition, removal, level change,
-or text edit involving Heading 1-4 enables it and starts a five-minute countdown
+Rebuild is enabled in both modes once a document is ready, including immediately
+after opening and after a completed rebuild. It is disabled while building or
+when no document is available. A detected addition, removal, level change,
+or text edit involving Heading 1-4 starts a ten-minute countdown
 from the first detected change. The tree stays unchanged during that wait;
 further edits do not restart the countdown. The `mm:ss` display beside Rebuild updates once per second
-from that same deadline, starting at `05:00`. It shows `00:00` when idle or when
+from that same deadline, starting at `10:00`. It shows `00:00` when idle or when
 the deadline has elapsed, and resets after a successful rebuild. You may rebuild Headings manually
-before the deadline. A successful Headings rebuild disables Rebuild and stops
-the countdown; a later heading edit enables it and starts a new countdown.
+before the deadline. A successful Headings rebuild stops the countdown and leaves
+Rebuild enabled; a later heading edit starts a new countdown.
 If TOC is displayed when the deadline arrives, only the hidden Headings cache is
 rebuilt, without changing modes. Rebuilding TOC manually does not clear pending
 heading changes. Failed or canceled rebuilds keep the pending changes for retry.
@@ -123,8 +126,8 @@ approximately every 750 milliseconds:
 - **Headings:** changes mark the cached structure as pending rather than updating
   its text or nodes immediately. Applying Heading 1,
   Heading 2, Heading 3, or Heading 4 to current/recently selected paragraphs, changing a
-  cached heading's level, removing a cached heading, or editing its text enables
-  Rebuild and schedules the five-minute refresh described above.
+  cached heading's level, removing a cached heading, or editing its text
+  schedules the ten-minute refresh described above.
   Normal-content edits, including inserted/deleted normal paragraphs,
   do not rebuild or invalidate either tree cache.
 - **TOC:** inserting/removing a TOC or updating its displayed text in Word triggers
@@ -135,8 +138,8 @@ approximately every 750 milliseconds:
   without switching modes or rescanning Headings. Documents without a TOC do not
   require a TOC-style scan.
 
-Only previously loaded Headings structures are monitored; monitoring does not
-perform the initial heading scan for an unused mode. Pending changes retain an inactive Headings
+Both structures are initialized on opening, even if their mode is never selected.
+Interrupted initialization is retried by the document watcher. Pending changes retain an inactive Headings
 cache until the manual or delayed rebuild replaces it. Use **Rebuild** for changes made
 outside tracked editing ranges by external automation, or TOC formatting-only
 changes that leave its displayed text unchanged. Selection preservation is

@@ -51,10 +51,15 @@ try {
     $nodes = Field 'nodes'
     $tocCaches = Field 'tocCaches'
     $headingCaches = Field 'headingCaches'
+    Assert ((Field 'RebuildButton').IsEnabled) 'Rebuild must be available in TOC mode after opening an unchanged document.'
+    Assert ($tocCaches.Count -eq 1 -and $headingCaches.Count -eq 1 -and @($headingCaches.Values)[0].Nodes.Count -eq 1) 'Opening a document must populate both TOC and Headings caches before the first mode switch.'
+    $initialFinds = $probe.HeadingFindCalls
     $tocCache = @($tocCaches.Values)[0]
     $tocCache.Nodes[1].IsSelected = $true
     $switch.IsChecked = $true
     Wait-Idle
+    Assert ((Field 'RebuildButton').IsEnabled) 'Rebuild must also be available immediately in Headings mode.'
+    Assert ($probe.HeadingFindCalls -eq $initialFinds) 'The first switch to Headings must use its prebuilt cache without scanning.'
     $tocCache = @($tocCaches.Values)[0]
     Assert ($nodes.Count -eq 1) ('Initial heading discovery must include only Heading 1-4. Count: {0}; Find calls: {1}' -f $nodes.Count, $probe.HeadingFindCalls)
     $firstNode = $nodes[0]
@@ -86,7 +91,7 @@ try {
     Monitor
     Assert ($probe.HeadingFindCalls -eq $finds -and $nodes[0].Tag.Text -eq 'First heading' -and (Field 'RebuildButton').IsEnabled) 'Heading text edits must enable Rebuild without changing the tree or scanning.'
     $due = Field 'headingRebuildDueUtc'
-    Assert ((Field 'RebuildCountdown').Text -eq '05:00' -and (Field 'headingCountdownTimer').IsEnabled) 'The first heading edit must show 05:00 and start the one-second countdown display.'
+    Assert ((Field 'RebuildCountdown').Text -eq '10:00' -and (Field 'headingCountdownTimer').IsEnabled) 'The first heading edit must show 10:00 and start the one-second countdown display.'
     $type.GetField('headingRebuildDueUtc', $flags).SetValue($view, [DateTime]::UtcNow.AddSeconds(125))
     $null = $type.GetMethod('UpdateRebuildCountdown', $flags).Invoke($view, $null)
     Assert ((Field 'RebuildCountdown').Text -eq '02:05') 'The display must use zero-padded mm:ss from the existing deadline.'
@@ -101,15 +106,15 @@ try {
     Assert ((Field 'RebuildCountdown').Text -eq '00:00') 'An expired deadline must never display a negative countdown.'
     $type.GetField('headingRebuildDueUtc', $flags).SetValue($view, $due)
     $null = $type.GetMethod('UpdateRebuildCountdown', $flags).Invoke($view, $null)
-    Assert (($due - [DateTime]::UtcNow).TotalSeconds -gt 290 -and ($due - [DateTime]::UtcNow).TotalSeconds -le 300) 'The first change must start a five-minute deadline.'
+    Assert (($due - [DateTime]::UtcNow).TotalSeconds -gt 590 -and ($due - [DateTime]::UtcNow).TotalSeconds -le 600) 'The first change must start a ten-minute deadline.'
     $probe.Paragraphs[1].Text = 'Renamed first heading again'
     Monitor
-    Assert ((Field 'headingRebuildDueUtc') -eq $due) 'Later heading edits must not restart the five-minute countdown.'
+    Assert ((Field 'headingRebuildDueUtc') -eq $due) 'Later heading edits must not restart the ten-minute countdown.'
     $null = $type.GetMethod('HeadingRebuildTimer_Tick', $flags).Invoke($view, [object[]]@($null, [EventArgs]::Empty))
     Wait-Idle
-    Assert ($probe.HeadingFindCalls -eq $finds) 'An early timer tick must not rebuild before five minutes.'
+    Assert ($probe.HeadingFindCalls -eq $finds) 'An early timer tick must not rebuild before ten minutes.'
     Manual-Rebuild
-    Assert ($probe.HeadingFindCalls -gt $finds -and $nodes[0].Tag.Text -eq 'Renamed first heading again' -and -not (Field 'RebuildButton').IsEnabled -and -not (Field 'headingRebuildTimer').IsEnabled) 'Manual rebuild must apply pending text and clear the button and timer.'
+    Assert ($probe.HeadingFindCalls -gt $finds -and $nodes[0].Tag.Text -eq 'Renamed first heading again' -and (Field 'RebuildButton').IsEnabled -and -not (Field 'headingRebuildTimer').IsEnabled) 'Manual rebuild must apply pending text, clear the timer, and leave Rebuild available.'
     Assert ((Field 'RebuildCountdown').Text -eq '00:00' -and -not (Field 'headingCountdownTimer').IsEnabled) 'Manual rebuild must reset the countdown and stop its display timer.'
     $finds = $probe.HeadingFindCalls
     $probe.SelectionIndexes = @(2, 3)
@@ -121,7 +126,7 @@ try {
     Assert ($nodes.Count -eq 1 -and (Field 'RebuildButton').IsEnabled -and $probe.HeadingFindCalls -eq $finds) 'Adding heading styles must leave the cached tree unchanged until the deadline.'
     Auto-Rebuild
     Assert ($probe.HeadingFindCalls -gt $finds -and $nodes.Count -eq 3 -and $nodes[1].Tag.Level -eq 2 -and $nodes[2].Tag.Level -eq 3) 'Applying Heading 2/3 must refresh the tree even after the selection moves away.'
-    Assert (-not (Field 'RebuildButton').IsEnabled) 'Automatic rebuild must disable the button.'
+    Assert ((Field 'RebuildButton').IsEnabled) 'Automatic rebuild must leave Rebuild available.'
     Assert ((Field 'RebuildCountdown').Text -eq '00:00' -and -not (Field 'headingCountdownTimer').IsEnabled) 'Automatic rebuild must reset the countdown and stop its display timer.'
     $finds = $probe.HeadingFindCalls
     $probe.Paragraphs[2].Level = 1
@@ -154,7 +159,7 @@ try {
     Monitor
     Assert ($probe.HeadingFindCalls -eq $finds -and [object]::ReferenceEquals($nodes[1], $fourthLevelNode) -and $nodes[1].Tag.Text -ne 'Edited fourth-level heading' -and (Field 'RebuildButton').IsEnabled) 'Heading 4 text edits must wait for rebuild without changing their node.'
     Auto-Rebuild
-    Assert ($nodes[1].Tag.Text -eq 'Edited fourth-level heading' -and -not (Field 'RebuildButton').IsEnabled) 'Delayed rebuild must apply Heading 4 text and reset the button.'
+    Assert ($nodes[1].Tag.Text -eq 'Edited fourth-level heading' -and (Field 'RebuildButton').IsEnabled) 'Delayed rebuild must apply Heading 4 text and leave Rebuild available.'
     $probe.Paragraphs[2].Text = 'Heading changed before a failed rebuild'
     Monitor
     $probe.RejectHeadingFind = $true
@@ -162,7 +167,7 @@ try {
     Assert ((Field 'RebuildButton').IsEnabled -and (Field 'headingChangesPending') -and (Field 'headingRebuildTimer').IsEnabled -and $nodes[1].Tag.Text -eq 'Edited fourth-level heading') 'A failed automatic rebuild must retain the stale tree, pending flag, enabled button and retry timer.'
     $probe.RejectHeadingFind = $false
     Auto-Rebuild
-    Assert (-not (Field 'RebuildButton').IsEnabled -and $nodes[1].Tag.Text -eq 'Heading changed before a failed rebuild') 'A successful retry must apply the text and disable Rebuild.'
+    Assert ((Field 'RebuildButton').IsEnabled -and $nodes[1].Tag.Text -eq 'Heading changed before a failed rebuild') 'A successful retry must apply the text and leave Rebuild available.'
     $finds = $probe.HeadingFindCalls
 
     $headingNode = $nodes[0]
@@ -191,7 +196,7 @@ try {
     Monitor
     Assert ($headingCaches.Count -eq 1 -and $nodes.Count -eq 3 -and $probe.TocXmlReads -eq $tocReads -and $probe.HeadingFindCalls -eq $finds -and (Field 'RebuildButton').IsEnabled) 'A heading edit in TOC mode must retain the stale Heading cache and enable Rebuild without scanning.'
     Auto-Rebuild
-    Assert ($probe.HeadingFindCalls -gt $finds -and $nodes.Count -eq 3 -and $probe.TocXmlReads -eq $tocReads -and -not (Field 'RebuildButton').IsEnabled -and $switch.IsChecked -eq $false) 'The deadline must refresh the hidden Heading cache without changing TOC mode or its cache.'
+    Assert ($probe.HeadingFindCalls -gt $finds -and $nodes.Count -eq 3 -and $probe.TocXmlReads -eq $tocReads -and (Field 'RebuildButton').IsEnabled -and $switch.IsChecked -eq $false) 'The deadline must refresh the hidden Heading cache without changing TOC mode or its cache.'
     $finds = $probe.HeadingFindCalls
     $switch.IsChecked = $true
     Wait-Idle
@@ -221,7 +226,7 @@ try {
     $tocCaches.Clear()
     $tocReads = $probe.TocXmlReads
     Monitor
-    Assert ($tocCaches.Count -eq 0 -and $probe.TocXmlReads -eq $tocReads) 'A missing TOC must not be scanned just to initialize a hidden cache.'
+    Assert ($tocCaches.Count -eq 1 -and @($tocCaches.Values)[0].Nodes.Count -eq 0 -and $probe.TocXmlReads -eq $tocReads) 'A missing TOC must initialize an empty hidden cache without scanning TOC styles.'
     $probe.HasToc = $true
     Monitor
     Assert ($tocCaches.Count -eq 1 -and $probe.TocXmlReads -eq $tocReads + 1 -and $switch.IsChecked) 'TOC insertion must initialize an absent cache without switching away from Headings.'
@@ -238,6 +243,25 @@ try {
     $view.StopWatchingDocument()
     Assert (-not (Field 'headingRebuildTimer').IsEnabled) 'Closing the pane must stop its delayed rebuild timer.'
     Assert (-not (Field 'headingCountdownTimer').IsEnabled) 'Closing the pane must stop the countdown display timer.'
-    Write-Output 'PASS: initially disabled Rebuild; deferred H1-H4 additions/removals/text changes; fixed five-minute first-change deadline; manual/automatic reset; re-enabling; hidden Heading cache rebuild; normal edits and TOC auto-updates preserved. Word calls and elapsed deadline are simulated.'
+    foreach ($startsInHeadings in @($false, $true)) {
+        foreach ($hasToc in @($false, $true)) {
+            $probe = [EditingChangeProbe]::new()
+            $probe.HasToc = $hasToc
+            $view = $constructor.Invoke([object[]]@($null, $probe.Window.PSObject.BaseObject))
+            (Field 'ModeSwitch').IsChecked = $startsInHeadings
+            $null = $type.GetMethod('InitializeDocument').Invoke($view, [object[]]@($probe.Document.PSObject.BaseObject))
+            Wait-Idle
+            Assert ((Field 'headingCaches').Count -eq 1 -and (Field 'tocCaches').Count -eq 1) 'Opening must build both caches regardless of initial mode or TOC presence.'
+            Assert ((Field 'RebuildButton').IsEnabled -and -not (Field 'headingChangesPending') -and (Field 'RebuildCountdown').Text -eq '00:00') 'Opening must leave Rebuild enabled without arming the edit countdown.'
+            $initialFinds = $probe.HeadingFindCalls
+            $initialTocReads = $probe.TocXmlReads
+            (Field 'ModeSwitch').IsChecked = -not $startsInHeadings
+            Wait-Idle
+            Assert ($probe.HeadingFindCalls -eq $initialFinds -and $probe.TocXmlReads -eq $initialTocReads -and (Field 'RebuildButton').IsEnabled) 'First mode switch must reuse the prebuilt tree and leave Rebuild enabled.'
+            if (-not $hasToc) { Assert ($probe.TocXmlReads -eq 0) 'No TOC XML scan should run when the document has no TOC.' }
+            $view.StopWatchingDocument()
+        }
+    }
+    Write-Output 'PASS: both caches populated on opening in either mode, with/without TOC; first mode switch without scan; Rebuild available in both modes; deferred H1-H4 edits; fixed ten-minute deadline; manual/automatic reset; hidden Heading cache rebuild; normal edits and TOC auto-updates preserved. Word calls and elapsed deadline are simulated.'
 }
 finally { $view.StopWatchingDocument() }

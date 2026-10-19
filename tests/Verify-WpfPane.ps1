@@ -535,6 +535,8 @@ try {
         $rebuild = $viewType.GetField('RebuildButton', $flags).GetValue($cacheView)
         $cacheView.RefreshTree()
         Wait-Refresh $cacheView
+        Assert ($viewType.GetField('headingCaches', $flags).GetValue($cacheView).Count -eq 1 -and $viewType.GetField('tocCaches', $flags).GetValue($cacheView).Count -eq 1) 'Document opening must populate both tree caches.'
+        $initialHeadingReads = [NativeHeadingSearchProbe]::ExecuteCount
         Assert ($cacheNodes.Count -eq 4 -and $cacheNodes[3].Tag.Level -eq 4) 'First TOC scan must populate all four levels.'
         Assert ([NativeHeadingSearchProbe]::TocParagraphLookupCount -eq 0) 'Bulk TOC scanning must not fetch individual Word paragraphs.'
         Assert ([NativeHeadingSearchProbe]::ReadEntryStart($cacheNodes[1].Tag) -eq 40 -and [NativeHeadingSearchProbe]::TocParagraphLookupCount -eq 1) 'TOC navigation must resolve the clicked paragraph lazily.'
@@ -543,6 +545,7 @@ try {
         $tocReads = [NativeHeadingSearchProbe]::TocReadCount
         $cacheSwitch.IsChecked = $true
         Wait-Refresh $cacheView
+        Assert ([NativeHeadingSearchProbe]::ExecuteCount -eq $initialHeadingReads) 'The first Headings view must use its prebuilt cache, not run a new scan.'
         Assert ($cacheNodes.Count -eq 7 -and $cacheNodes[6].Tag.Level -eq 4) 'First Headings scan must populate its own cache including Heading 4.'
         Assert ([object]::ReferenceEquals([Windows.LogicalTreeHelper]::GetParent($cacheNodes[1]), $cacheNodes[0])) 'Native Heading 3 matches without Heading 2 must be grouped under Heading 1.'
         $firstHeadingNode = $cacheNodes[0]
@@ -559,7 +562,7 @@ try {
         Assert ($cacheStatus.Visibility -eq [Windows.Visibility]::Collapsed) 'Cached mode switching must not show scan progress.'
         $cacheSwitch.IsChecked = $false
         Wait-Refresh $cacheView
-        Assert (-not $rebuild.IsEnabled) 'Rebuild must remain disabled after initial loading and unchanged mode switches.'
+        Assert ($rebuild.IsEnabled) 'Rebuild must be enabled after initial loading and unchanged mode switches.'
         $null = $viewType.GetMethod('MarkHeadingChanges', $flags).Invoke($cacheView, $null)
         Assert ($rebuild.IsEnabled) 'A detected heading change must enable Rebuild.'
         $rebuild.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
@@ -571,7 +574,7 @@ try {
         $rebuild.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
         Wait-Refresh $cacheView
         Assert ([NativeHeadingSearchProbe]::TocReadCount -eq $tocReads + 1 -and [NativeHeadingSearchProbe]::ExecuteCount -gt $headingReads) 'Rebuild in Headings mode must rescan only Headings.'
-        Assert (-not $rebuild.IsEnabled) 'A successful Headings rebuild must disable Rebuild again.'
+        Assert ($rebuild.IsEnabled) 'A successful Headings rebuild must leave Rebuild enabled.'
         $cacheSwitch.IsChecked = $false
         Wait-Refresh $cacheView
         Assert ($firstTocNode.IsSelected) 'Rebuilding Headings must preserve the cached TOC selection.'
