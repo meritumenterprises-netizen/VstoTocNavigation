@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Diagnostics;
 using System.Globalization;
 using System.Threading;
@@ -56,6 +57,7 @@ namespace VstoTocNavigation
         private bool documentSelectionSyncPending;
         private bool pendingSelectionHeadings;
         private bool navigatingToEntry;
+        private string cacheDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VstoTocNavigation");
 
         private sealed class TocRangeSnapshot
         {
@@ -243,10 +245,10 @@ namespace VstoTocNavigation
             scanningHeadings = headings;
             UpdateRebuildButton();
             SetScanProgress("Scanning document", 0);
-            RunRefresh(cancellation, document, headings);
+            RunRefresh(cancellation, document, headings, force);
         }
 
-        private async void RunRefresh(CancellationTokenSource cancellation, Word.Document document, bool headings)
+        private async void RunRefresh(CancellationTokenSource cancellation, Word.Document document, bool headings, bool force)
         {
             CancellationToken token = cancellation.Token;
             try
@@ -262,9 +264,19 @@ namespace VstoTocNavigation
                     return;
                 }
 
+                NavigationTreeCache stored = force ? null : await LoadStoredTreeAsync(document, headings, token);
+                if (stored != null)
+                {
+                    (headings ? headingCaches : tocCaches)[document] = stored;
+                    RestoreTreeCache(stored);
+                    await InitializeTreeCachesAsync(document, token, true);
+                    return;
+                }
+
                 if (!headings && document.TablesOfContents.Count == 0)
                 {
                     ShowNoTableOfContents(document);
+                    await SaveStoredTreeAsync(tocCaches[document], token);
                     await InitializeTreeCachesAsync(document, token, true);
                     return;
                 }
@@ -281,6 +293,7 @@ namespace VstoTocNavigation
                 displayedHeadings = headings;
                 displayedTocCount = headings ? 0 : document.TablesOfContents.Count;
                 SaveDisplayedTreeCache();
+                await SaveStoredTreeAsync((headings ? headingCaches : tocCaches)[document], token);
                 if (headings)
                     ClearHeadingChanges();
                 await InitializeTreeCachesAsync(document, token, true);
@@ -326,6 +339,12 @@ namespace VstoTocNavigation
                 Dictionary<Word.Document, NavigationTreeCache> caches = headings ? headingCaches : tocCaches;
                 if (caches.ContainsKey(document))
                     continue;
+                NavigationTreeCache stored = await LoadStoredTreeAsync(document, headings, token);
+                if (stored != null)
+                {
+                    caches[document] = stored;
+                    continue;
+                }
                 NavigationTreeCache cache = new NavigationTreeCache
                 {
                     Document = document,
@@ -345,6 +364,98 @@ namespace VstoTocNavigation
                 }
                 token.ThrowIfCancellationRequested();
                 caches[document] = cache;
+                await SaveStoredTreeAsync(cache, token);
+            }
+        }
+
+        private static string GetCacheDocumentPath(Word.Document document)
+        {
+            // Word gives untitled documents a Name, but no stable identity until their first save.
+            return string.IsNullOrEmpty(document.Path) ? null : document.FullName;
+        }
+
+        private async Task<NavigationTreeCache> LoadStoredTreeAsync(Word.Document document, bool headings,
+            CancellationToken token)
+        {
+            string path = GetCacheDocumentPath(document);
+            if (path == null)
+                return null;
+            StoredNavigationTree stored = await NavigationCacheStore.ReadAsync(cacheDirectory, path, headings, token);
+            if (stored == null)
+                return null;
+            List<NavigationEntry> entries = new List<NavigationEntry>();
+            int documentEnd = headings ? document.Content.End : 0;
+            foreach (StoredNavigationEntry entry in stored.Entries)
+            {
+                token.ThrowIfCancellationRequested();
+                StoredNavigationEntry item = entry;
+                // Bind headings to live ranges before publishing, so subsequent normal edits move them with Word.
+                entries.Add(headings
+                    ? new NavigationEntry(item.Text, item.Level,
+                        document.Range(Math.Min(item.Start, documentEnd), Math.Min(item.End, documentEnd)))
+                    : NavigationEntry.ForToc(item.Text, item.Level,
+                        () => document.TablesOfContents[item.TocIndex].Range.Paragraphs[item.ParagraphIndex].Range.Duplicate,
+                        item.TocIndex, item.ParagraphIndex));
+                if (entries.Count % 16 == 0)
+                    await PauseForInputAsync(token);
+            }
+            NavigationTreeCache cache = new NavigationTreeCache
+            {
+                Document = document, Headings = headings,
+                Nodes = new List<TreeViewItem>(), Roots = new List<TreeViewItem>(),
+                TocCount = stored.TocTexts.Count, TocSnapshots = new List<TocRangeSnapshot>()
+            };
+            foreach (string text in stored.TocTexts)
+                cache.TocSnapshots.Add(new TocRangeSnapshot { Text = text });
+            await UpdateCachedNodesAsync(cache, entries, token, headings);
+            if (!headings && stored.TocTexts.Count == 0)
+                cache.Roots.Add(new TreeViewItem { Header = "No table of contents in this document" });
+            token.ThrowIfCancellationRequested();
+            return cache;
+        }
+
+        private async Task SaveStoredTreeAsync(NavigationTreeCache cache, CancellationToken token)
+        {
+            try
+            {
+                string path = GetCacheDocumentPath(cache.Document);
+                if (path == null)
+                    return;
+                StoredNavigationTree stored = new StoredNavigationTree { DocumentPath = path, Headings = cache.Headings };
+                if (!cache.Headings)
+                    foreach (TocRangeSnapshot toc in cache.TocSnapshots)
+                        stored.TocTexts.Add(toc.Text);
+                Stopwatch batch = Stopwatch.StartNew();
+                foreach (TreeViewItem node in cache.Nodes)
+                {
+                    token.ThrowIfCancellationRequested();
+                    NavigationEntry entry = (NavigationEntry)node.Tag;
+                    StoredNavigationEntry item = new StoredNavigationEntry { Text = entry.Text, Level = entry.Level };
+                    if (cache.Headings)
+                    {
+                        Word.Range range = entry.Range;
+                        item.Start = range.Start;
+                        item.End = range.End;
+                    }
+                    else
+                    {
+                        item.TocIndex = entry.TocIndex;
+                        item.ParagraphIndex = entry.TocParagraphIndex;
+                    }
+                    stored.Entries.Add(item);
+                    if (stored.Entries.Count % 16 == 0 || batch.ElapsedMilliseconds >= 4)
+                    {
+                        await PauseForInputAsync(token);
+                        batch.Restart();
+                    }
+                }
+                if (!await NavigationCacheStore.WriteAsync(cacheDirectory, stored, token))
+                    PaneFocusDiagnostics.RecordLifecycle("cache_write_failed");
+            }
+            catch (COMException error)
+            {
+                // Persistence failure must not discard a successfully rebuilt in-memory tree.
+                PaneFocusDiagnostics.RecordLifecycle("cache_snapshot_failed", error);
             }
         }
 
@@ -607,6 +718,7 @@ namespace VstoTocNavigation
                 {
                     List<NavigationEntry> entries = await GetHeadingsByStyleAsync(document, cancellation.Token, false);
                     await UpdateCachedNodesAsync(cache, entries, cancellation.Token, true);
+                    await SaveStoredTreeAsync(cache, cancellation.Token);
                     cancellation.Token.ThrowIfCancellationRequested();
                     ClearHeadingChanges();
                 }
@@ -929,6 +1041,7 @@ namespace VstoTocNavigation
                 };
             await UpdateCachedTocAsync(cache, snapshot, token);
             tocCaches[document] = cache;
+            await SaveStoredTreeAsync(cache, token);
             return false;
         }
 
@@ -1410,7 +1523,8 @@ namespace VstoTocNavigation
                 {
                     int paragraphIndex = entry.ParagraphIndex;
                     result.Entries.Add(NavigationEntry.ForToc(entry.Text, entry.Level,
-                        () => document.TablesOfContents[tocIndex].Range.Paragraphs[paragraphIndex].Range.Duplicate));
+                        () => document.TablesOfContents[tocIndex].Range.Paragraphs[paragraphIndex].Range.Duplicate,
+                        tocIndex, paragraphIndex));
                 }
                 if (reportProgress)
                     SetScanProgress("Reading table of contents", index * 100 / Math.Max(1, count));

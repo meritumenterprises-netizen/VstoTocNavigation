@@ -189,6 +189,7 @@ public static class NativeHeadingSearchProbe
     {
         return Proxy<Word.Document>(call =>
         {
+            if (call.MethodName == "get_Path") return string.Empty;
             if (call.MethodName == "get_Styles") return HeadingStyles();
             if (call.MethodName != "get_Content") throw new NotSupportedException(call.MethodName);
             return Range(new Cursor { Start = 0, End = 100000 });
@@ -300,6 +301,7 @@ public static class NativeHeadingSearchProbe
         });
         return Proxy<Word.Document>(call =>
         {
+            if (call.MethodName == "get_Path") return string.Empty;
             if (call.MethodName == "get_Content") return Range(new Cursor { Start = 0, End = 100000 });
             if (call.MethodName == "get_Styles") return HeadingStyles();
             if (call.MethodName == "get_TablesOfContents") return tocs;

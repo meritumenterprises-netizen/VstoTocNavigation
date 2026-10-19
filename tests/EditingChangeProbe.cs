@@ -36,6 +36,7 @@ public sealed class EditingChangeProbe
     public int TocParagraphLookups;
     public int[] SelectionIndexes = { 0 };
     public bool HasToc = true;
+    public string DocumentFilePath;
     public bool RejectHeadingStyles;
     public bool RejectHeadingFind;
     public int HeadingFindCalls;
@@ -208,6 +209,15 @@ public sealed class EditingChangeProbe
         });
         Document = Proxy<Word.Document>(call =>
         {
+            if (call.MethodName == "get_Path") return string.IsNullOrEmpty(DocumentFilePath) ? string.Empty : System.IO.Path.GetDirectoryName(DocumentFilePath);
+            if (call.MethodName == "get_FullName") return DocumentFilePath;
+            if (call.MethodName == "Range")
+            {
+                int start = Convert.ToInt32(call.Args[0]);
+                ParagraphState paragraph = Paragraphs.FirstOrDefault(p => p.Start == start);
+                return Range(new Cursor { Start = start, End = Convert.ToInt32(call.Args[1]),
+                    Selected = paragraph == null ? null : new List<ParagraphState> { paragraph } });
+            }
             if (call.MethodName == "get_Content") return Range(new Cursor { Start = 0, End = 10000 });
             if (call.MethodName == "get_TablesOfContents") return tocs;
             if (call.MethodName == "get_Styles") return styles;

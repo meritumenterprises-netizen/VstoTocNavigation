@@ -251,6 +251,7 @@
       <SubType>Code</SubType>
     </Compile>
     <Compile Include="NavigationItemsPanel.cs" />
+    <Compile Include="NavigationCacheStore.cs" />
     <Compile Include="PaneFocusDiagnostics.cs" />
     <Compile Include="TocXmlParser.cs" />
     <Compile Include="NavigationPaneControl.cs">

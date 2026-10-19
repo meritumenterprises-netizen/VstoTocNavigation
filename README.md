@@ -90,8 +90,10 @@ This synchronization preserves Word focus, the search query, and the existing ca
 
 ## Caching And Rebuild
 
-Opening a document automatically builds both TOC and Headings trees in memory.
-The selected view is populated first, followed by the other mode's hidden cache.
+Opening a document initializes both TOC and Headings trees. Each tree is loaded
+from its XML cache when available; only missing, unreadable, or invalid caches
+are rebuilt from Word. The selected view is populated first, followed by the
+other mode's hidden cache.
 Switching modes, including the first switch, reuses the prepared nodes rather
 than running another full scan. Cached trees retain their selection, expansion state,
 and scroll position; the current search query is applied when they are shown.
@@ -116,7 +118,33 @@ If TOC is displayed when the deadline arrives, only the hidden Headings cache is
 rebuilt, without changing modes. Rebuilding TOC manually does not clear pending
 heading changes. Failed or canceled rebuilds keep the pending changes for retry.
 
-Caches are not saved to disk and do not survive closing the document or Word.
+### Persistent XML Caches
+
+Caches for saved documents are stored in
+`%APPDATA%\VstoTocNavigation` (the user's Roaming AppData folder). For a document
+named `Report.docx`, the files are `Report.docx.toc.xml` and
+`Report.docx.heading.xml`. Each file contains node text and level plus navigation
+locations; TOC entries retain their TOC/paragraph identifiers and Headings retain
+their Word range positions. These are plain XML files containing document titles
+and heading text, so treat them as document-related data.
+
+Initial builds and completed manual/automatic rebuilds write the corresponding
+file, including automatic TOC updates while Headings is displayed and delayed
+Headings rebuilds while TOC is displayed. Manual Rebuild bypasses the disk cache
+for the selected mode. Files are prepared in the background and replaced
+atomically; cancellation does not publish a partial file. Disk access failures
+leave the in-memory trees usable.
+
+The full document path is checked inside each file before loading it. Documents
+with identical filenames in different folders share a filename slot, but never
+load each other's cached structures; opening the other document rebuilds and
+replaces that slot. Unsaved documents use only in-memory caches until they have
+a saved path; their next rebuild can then write XML. Closing a document clears
+its in-memory trees but does not delete its XML files.
+
+Existing XML is preferred on reopening, not invalidated solely by a document's
+modification timestamp. If a document was changed outside the current session,
+cached text/positions can be stale; use Rebuild to retrieve its current structure.
 
 ## Automatic Updates
 
@@ -138,7 +166,7 @@ approximately every 750 milliseconds:
   without switching modes or rescanning Headings. Documents without a TOC do not
   require a TOC-style scan.
 
-Both structures are initialized on opening, even if their mode is never selected.
+Both structures are loaded or built on opening, even if their mode is never selected.
 Interrupted initialization is retried by the document watcher. Pending changes retain an inactive Headings
 cache until the manual or delayed rebuild replaces it. Use **Rebuild** for changes made
 outside tracked editing ranges by external automation, or TOC formatting-only
@@ -209,13 +237,15 @@ powershell.exe -NoProfile -STA -File .\tests\Verify-PaneFocus.ps1
 powershell.exe -NoProfile -STA -File .\tests\Verify-DocumentEdits.ps1
 powershell.exe -NoProfile -STA -File .\tests\Verify-HeadingSelection.ps1
 powershell.exe -NoProfile -STA -File .\tests\Verify-TextRendering.ps1
+powershell.exe -NoProfile -STA -File .\tests\Verify-PersistentCaches.ps1
 ```
 
 These checks use Windows PowerShell and .NET Framework. They cover WPF tree
 behavior, search highlights, caching, mode-specific Rebuild, TOC XML parsing,
 native heading-search behavior, document/window lifecycle, search focus recovery
 after navigation, native character input, ordinary-edit cache preservation,
-heading-style edits, visible/hidden TOC refreshes, and offscreen text
+heading-style edits, visible/hidden TOC refreshes, persistent XML round trips,
+scan-free reopening, cache corruption and I/O failures, and offscreen text
 rendering. Word interactions are tested with COM-interface mocks; these checks
 do not replace live Word testing or verify monitor-specific Office DPI scaling.
 

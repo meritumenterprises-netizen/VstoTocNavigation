@@ -20,9 +20,16 @@ namespace VstoTocNavigation
 
         public Word.Range Range { get { return rangeResolver == null ? range : rangeResolver(); } }
 
-        public static NavigationEntry ForToc(string text, int level, Func<Word.Range> rangeResolver)
+        internal int TocIndex { get; private set; }
+        internal int TocParagraphIndex { get; private set; }
+
+        public static NavigationEntry ForToc(string text, int level, Func<Word.Range> rangeResolver,
+            int tocIndex = 0, int paragraphIndex = 0)
         {
-            return new NavigationEntry(text, level, null) { rangeResolver = rangeResolver };
+            return new NavigationEntry(text, level, null)
+            {
+                rangeResolver = rangeResolver, TocIndex = tocIndex, TocParagraphIndex = paragraphIndex
+            };
         }
     }
 }
